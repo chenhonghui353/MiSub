@@ -17,6 +17,7 @@ import ManualNodePanel from '../../nodes/ManualNodePanel.vue';
 import Modal from '../../forms/Modal.vue';
 import SkeletonLoader from '../../ui/SkeletonLoader.vue';
 import StatusIndicator from '../../ui/StatusIndicator.vue';
+import Overview from './Overview.vue';
 
 const SettingsModal = defineAsyncComponent(() => import('../../modals/SettingsModal.vue'));
 const BulkImportModal = defineAsyncComponent(() => import('../../modals/BulkImportModal.vue'));
@@ -50,7 +51,7 @@ const isSortingNodes = ref(false);
 const manualNodeViewMode = ref('card');
 
 const {
-  subscriptions, subsCurrentPage, subsTotalPages, paginatedSubscriptions, totalRemainingTraffic,
+  subscriptions, subsCurrentPage, subsTotalPages, paginatedSubscriptions,
   changeSubsPage, addSubscription, updateSubscription, deleteSubscription, deleteAllSubscriptions,
   addSubscriptionsFromBulk, handleUpdateNodeCount, batchUpdateAllSubscriptions, startAutoUpdate, stopAutoUpdate,
   reorderSubscriptions, 
@@ -353,17 +354,6 @@ const handleSaveNode = () => {
     showNodeModal.value = false;
 };
 
-const formatBytes = (bytes, decimals = 2) => {
-  if (!+bytes || bytes < 0) return '0 B';
-  const k = 1024;
-  const dm = decimals < 0 ? 0 : decimals;
-  const sizes = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
-  const i = Math.min(Math.floor(Math.log(bytes) / Math.log(k)), sizes.length - 1);
-  if (i < 0) return '0 B';
-  return `${parseFloat((bytes / Math.pow(k, i)).toFixed(dm))} ${sizes[i]}`;
-};
-const formattedTotalRemainingTraffic = computed(() => formatBytes(totalRemainingTraffic.value));
-
 </script>
 
 <template>
@@ -376,17 +366,18 @@ const formattedTotalRemainingTraffic = computed(() => formatBytes(totalRemaining
     <div class="flex justify-between items-center mb-8">
       <div class="flex items-center gap-4">
         <h1 class="text-2xl font-bold text-gray-800 dark:text-white">仪表盘</h1>
-        <span 
-          v-if="formattedTotalRemainingTraffic !== '0 B'"
-          class="px-3 py-1 text-sm font-semibold text-green-700 bg-green-100 dark:text-green-300 dark:bg-green-500/20 rounded-full"
-        >
-          剩余总流量: {{ formattedTotalRemainingTraffic }}
-        </span>
       </div>
       <div class="flex items-center gap-2">
         <button @click="showBulkImportModal = true" class="text-sm font-semibold px-4 py-2 rounded-lg text-indigo-600 dark:text-indigo-400 border-2 border-indigo-500/50 hover:bg-indigo-500/10 transition-colors">批量导入</button>
       </div>
     </div>
+
+    <!-- 数据总览：总流量 / 关键数字 / 图表 -->
+    <Overview
+      :subscriptions="subscriptions"
+      :manual-node-count="manualNodes.length"
+      :profile-count="profiles.length"
+    />
 
     <!-- Dirty State Banner -->
     <Transition name="slide-fade">

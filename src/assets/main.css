@@ -105,9 +105,9 @@
     padding: 0;
     /* 浅色清爽背景：薄荷 + 天空蓝的柔和光晕，底色近白 */
     background:
-      radial-gradient(1100px 520px at 8% -10%, rgba(45, 212, 191, 0.20), transparent 60%),
-      radial-gradient(900px 480px at 100% 0%, rgba(56, 189, 248, 0.18), transparent 55%),
-      radial-gradient(800px 600px at 50% 115%, rgba(167, 243, 208, 0.22), transparent 60%),
+      radial-gradient(1100px 520px at 8% -10%, rgba(45, 212, 191, 0.10), transparent 60%),
+      radial-gradient(900px 480px at 100% 0%, rgba(56, 189, 248, 0.09), transparent 55%),
+      radial-gradient(800px 600px at 50% 115%, rgba(167, 243, 208, 0.12), transparent 60%),
       linear-gradient(160deg, #f7fdfb 0%, #f2f9f7 55%, #edf6f8 100%);
     background-attachment: fixed;
   }
