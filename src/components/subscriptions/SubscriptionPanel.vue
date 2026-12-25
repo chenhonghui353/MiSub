@@ -9,9 +9,10 @@ const props = defineProps({
   currentPage: Number,
   totalPages: Number,
   isSorting: Boolean,
+  sortMode: { type: String, default: 'default' },
 });
 
-const emit = defineEmits(['add', 'delete', 'changePage', 'updateNodeCount', 'edit', 'toggleSort', 'markDirty', 'preview', 'deleteAll', 'refreshAll', 'reorder']);
+const emit = defineEmits(['add', 'delete', 'changePage', 'updateNodeCount', 'edit', 'toggleSort', 'markDirty', 'preview', 'deleteAll', 'refreshAll', 'reorder', 'updateSort']);
 
 const draggableSubscriptions = computed({
     get: () => [...props.subscriptions],
@@ -61,10 +62,21 @@ onUnmounted(() => {
   <div>
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between mb-4 gap-4">
       <div class="flex items-center gap-3">
-        <h2 class="text-xl font-bold text-gray-900 dark:text-white">机场订阅</h2>
-        <span class="px-2.5 py-0.5 text-sm font-semibold text-gray-700 dark:text-gray-200 bg-gray-200 dark:bg-gray-700/50 rounded-full">{{ subscriptions.length }}</span>
+        <h2 class="text-lg font-semibold text-gray-900 dark:text-white">机场订阅</h2>
+        <span class="px-2.5 py-0.5 text-sm tabular-nums text-gray-500 dark:text-gray-400 bg-gray-100 dark:bg-gray-800 rounded-full">{{ subscriptions.length }}</span>
       </div>
       <div class="flex items-center gap-2 w-full sm:w-auto justify-end sm:justify-start">
+        <select
+          :value="sortMode"
+          @change="emit('updateSort', $event.target.value)"
+          class="text-sm px-3 py-1.5 rounded-lg bg-white/80 dark:bg-gray-800 ring-1 ring-black/5 dark:ring-white/10 text-gray-600 dark:text-gray-300 focus:outline-hidden"
+          title="排序方式"
+        >
+          <option value="default">默认排序</option>
+          <option value="usage">使用率最高</option>
+          <option value="remaining">剩余最少</option>
+          <option value="expiry">最快到期</option>
+        </select>
         <button @click="handleAdd" class="text-sm font-semibold px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white transition-colors shadow-xs shrink-0">新增</button>
         <div class="relative shrink-0" ref="subsMoreMenuRef">
           <button @click="showSubsMoreMenu = !showSubsMoreMenu" class="p-2.5 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors">

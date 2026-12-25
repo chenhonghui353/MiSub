@@ -39,12 +39,36 @@ export function useSubscriptions(markDirty) {
     }, 0);
   });
 
+  // 订阅卡排序：default 原顺序 / usage 使用率 / remaining 剩余流量 / expiry 到期时间
+  const sortMode = ref(localStorage.getItem('subsSortMode') || 'default');
+  const setSortMode = (mode) => {
+    sortMode.value = mode;
+    localStorage.setItem('subsSortMode', mode);
+    subsCurrentPage.value = 1;
+  };
+  const trafficOf = (sub) => {
+    const info = sub?.userInfo;
+    if (!info || !(info.total > 0)) return null;
+    const used = (info.upload || 0) + (info.download || 0);
+    return { used, total: info.total, remaining: Math.max(0, info.total - used), percent: used / info.total };
+  };
+  const sortedSubscriptions = computed(() => {
+    const list = [...subscriptions.value];
+    if (sortMode.value === 'usage') {
+      list.sort((a, b) => (trafficOf(b)?.percent ?? -1) - (trafficOf(a)?.percent ?? -1));
+    } else if (sortMode.value === 'remaining') {
+      list.sort((a, b) => (trafficOf(a)?.remaining ?? Infinity) - (trafficOf(b)?.remaining ?? Infinity));
+    } else if (sortMode.value === 'expiry') {
+      list.sort((a, b) => (a.userInfo?.expire || Infinity) - (b.userInfo?.expire || Infinity));
+    }
+    return list;
+  });
+
   const subsTotalPages = computed(() => Math.ceil(subscriptions.value.length / subsItemsPerPage));
   const paginatedSubscriptions = computed(() => {
     const start = (subsCurrentPage.value - 1) * subsItemsPerPage;
     const end = start + subsItemsPerPage;
-    // Use the filtered list for pagination
-    return subscriptions.value.slice(start, end);
+    return sortedSubscriptions.value.slice(start, end);
   });
 
   function changeSubsPage(page) {
@@ -370,6 +394,9 @@ export function useSubscriptions(markDirty) {
     addSubscriptionsFromBulk,
     handleUpdateNodeCount,
     batchUpdateAllSubscriptions,
+    refreshAllSilent: autoUpdateAllSubscriptions,
+    sortMode,
+    setSortMode,
     startAutoUpdate,
     stopAutoUpdate,
     reorderSubscriptions, // Added

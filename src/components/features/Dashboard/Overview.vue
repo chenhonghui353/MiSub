@@ -5,6 +5,9 @@ const props = defineProps({
   subscriptions: { type: Array, default: () => [] },
   manualNodeCount: { type: Number, default: 0 },
   profileCount: { type: Number, default: 0 },
+  history: { type: Array, default: () => [] },
+  lastUpdated: { type: Number, default: null },
+  isRefreshing: { type: Boolean, default: false },
 });
 
 const REASONABLE_LIMIT = 10 * 1024 ** 5; // 10 PB，超过视为无限流量不计入
@@ -92,6 +95,82 @@ const usageBars = computed(() =>
   [...trafficSubs.value].sort((a, b) => b.traffic.percent - a.traffic.percent)
 );
 
+// 顶部状态一句话
+const statusLine = computed(() => {
+  const alerts = [];
+  const expiringSoon = enabledSubs.value.filter((sub) => {
+    const expire = sub.userInfo?.expire;
+    if (!expire) return false;
+    const days = Math.ceil((expire * 1000 - Date.now()) / 86400000);
+    return days <= 7;
+  }).length;
+  const highUsage = trafficSubs.value.filter((x) => x.traffic.percent >= 80).length;
+  const disabled = props.subscriptions.length - enabledSubs.value.length;
+  if (expiringSoon) alerts.push({ text: `${expiringSoon} 个订阅 7 天内到期`, level: 'warn' });
+  if (highUsage) alerts.push({ text: `${highUsage} 个订阅流量已用超 80%`, level: 'warn' });
+  if (disabled) alerts.push({ text: `${disabled} 个订阅已禁用`, level: 'muted' });
+  return {
+    ok: alerts.length === 0,
+    text: alerts.length
+      ? alerts.map((a) => a.text).join(' · ')
+      : `${enabledSubs.value.length} 个订阅全部正常`,
+  };
+});
+
+const updatedText = computed(() => {
+  if (props.isRefreshing) return '正在更新…';
+  if (!props.lastUpdated) return '';
+  const d = new Date(props.lastUpdated);
+  return `更新于 ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+});
+
+// 到期时间轴（按到期先后，横条=剩余天数，90天封顶）
+const expiryTimeline = computed(() =>
+  enabledSubs.value
+    .filter((sub) => sub.userInfo?.expire)
+    .map((sub) => {
+      const expireMs = sub.userInfo.expire * 1000;
+      const days = Math.ceil((expireMs - Date.now()) / 86400000);
+      return {
+        id: sub.id,
+        name: sub.name || '未命名订阅',
+        days,
+        date: new Date(expireMs).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' }),
+        width: Math.max(2, Math.min(100, (days / 90) * 100)),
+      };
+    })
+    .filter((x) => x.days <= 3650)
+    .sort((a, b) => a.days - b.days)
+);
+
+// 流量趋势：每日用量 = 相邻两天总已用之差（重置/换套餐的负差忽略）
+const trend = computed(() => {
+  const points = [...props.history].sort((a, b) => a.date.localeCompare(b.date));
+  const daily = [];
+  for (let i = 1; i < points.length; i++) {
+    const diff = points[i].totalUsed - points[i - 1].totalUsed;
+    const gapDays = Math.max(1, Math.round((new Date(points[i].date) - new Date(points[i - 1].date)) / 86400000));
+    if (diff >= 0) daily.push({ date: points[i].date, bytes: diff / gapDays });
+  }
+  const recent = daily.slice(-14);
+  const max = Math.max(...recent.map((d) => d.bytes), 1);
+  const last7 = daily.slice(-7);
+  const avgDaily = last7.length ? last7.reduce((a, d) => a + d.bytes, 0) / last7.length : 0;
+  const estDays = avgDaily > 0 && totalTraffic.value.remaining > 0
+    ? Math.floor(totalTraffic.value.remaining / avgDaily)
+    : null;
+  return {
+    bars: recent.map((d) => ({
+      ...d,
+      label: d.date.slice(5).replace('-', '/'),
+      height: Math.max(4, (d.bytes / max) * 100),
+    })),
+    avgDaily,
+    estDays,
+    recordedDays: points.length,
+  };
+});
+
 const barColor = (percent) =>
   percent >= 95 ? 'bg-red-500' : percent >= 80 ? 'bg-amber-500' : 'bg-emerald-500';
 
@@ -124,6 +203,15 @@ const donut = computed(() => {
 
 <template>
   <section class="mb-8 space-y-4">
+    <!-- 状态一句话 + 更新时间 -->
+    <div class="flex items-center justify-between gap-3 px-1">
+      <p class="flex items-center gap-2 text-sm" :class="statusLine.ok ? 'text-gray-500 dark:text-gray-400' : 'text-amber-600 dark:text-amber-400'">
+        <span class="h-2 w-2 shrink-0 rounded-full" :class="statusLine.ok ? 'bg-emerald-500' : 'bg-amber-500'"></span>
+        {{ statusLine.text }}
+      </p>
+      <p v-if="updatedText" class="shrink-0 text-xs tabular-nums text-gray-400">{{ updatedText }}</p>
+    </div>
+
     <!-- 总流量：大数字 + 细进度条，一眼看清 -->
     <div class="rounded-3xl bg-white/80 dark:bg-gray-900/70 ring-1 ring-black/5 dark:ring-white/5 px-5 py-5 sm:px-6">
       <div class="flex items-baseline justify-between">
@@ -228,6 +316,49 @@ const donut = computed(() => {
           </ul>
         </div>
         <p v-else class="mt-4 text-sm text-gray-400">暂无节点数据</p>
+      </div>
+    </div>
+    <!-- 流量趋势 + 到期时间轴 -->
+    <div class="grid grid-cols-1 gap-4 lg:grid-cols-5">
+      <div class="rounded-3xl bg-white/80 dark:bg-gray-900/70 ring-1 ring-black/5 dark:ring-white/5 px-5 py-5 sm:px-6 lg:col-span-3">
+        <div class="flex items-baseline justify-between">
+          <p class="text-sm text-gray-500 dark:text-gray-400">每日流量用量</p>
+          <p v-if="trend.avgDaily > 0" class="text-xs tabular-nums text-gray-400">
+            日均 {{ formatBytes(trend.avgDaily) }}<span v-if="trend.estDays !== null"> · 剩余约可用 {{ trend.estDays }} 天</span>
+          </p>
+        </div>
+        <div v-if="trend.bars.length" class="mt-5 flex h-28 items-end gap-1.5">
+          <div v-for="bar in trend.bars" :key="bar.date" class="group flex min-w-0 flex-1 flex-col items-center gap-1.5">
+            <span class="text-[10px] tabular-nums text-gray-400 opacity-0 transition-opacity group-hover:opacity-100">{{ formatBytes(bar.bytes) }}</span>
+            <div class="w-full rounded-t-md bg-emerald-400/80 dark:bg-emerald-500/60 transition-all duration-500" :style="{ height: bar.height + '%' }" :title="`${bar.date}：${formatBytes(bar.bytes)}`"></div>
+            <span class="text-[10px] tabular-nums text-gray-400">{{ bar.label }}</span>
+          </div>
+        </div>
+        <p v-else class="mt-4 text-sm leading-relaxed text-gray-400">
+          趋势数据记录中（已记录 {{ trend.recordedDays }} 天）。每天打开页面会自动记一条，明天起这里会显示每日用量柱状图和剩余可用天数估算。
+        </p>
+      </div>
+
+      <div class="rounded-3xl bg-white/80 dark:bg-gray-900/70 ring-1 ring-black/5 dark:ring-white/5 px-5 py-5 sm:px-6 lg:col-span-2">
+        <p class="text-sm text-gray-500 dark:text-gray-400">到期时间轴</p>
+        <div v-if="expiryTimeline.length" class="mt-4 space-y-3.5">
+          <div v-for="item in expiryTimeline" :key="item.id">
+            <div class="flex items-baseline justify-between gap-3 text-sm">
+              <span class="truncate text-gray-700 dark:text-gray-200">{{ item.name }}</span>
+              <span class="shrink-0 tabular-nums" :class="item.days < 0 ? 'text-red-500' : item.days <= 7 ? 'text-amber-600 dark:text-amber-400' : 'text-gray-400'">
+                {{ item.date }} · {{ item.days < 0 ? '已过期' : item.days === 0 ? '今天到期' : `剩 ${item.days} 天` }}
+              </span>
+            </div>
+            <div class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
+              <div
+                class="h-full rounded-full transition-all duration-500"
+                :class="item.days < 0 ? 'bg-red-500' : item.days <= 7 ? 'bg-amber-500' : item.days <= 30 ? 'bg-teal-400' : 'bg-emerald-500'"
+                :style="{ width: item.width + '%' }"
+              ></div>
+            </div>
+          </div>
+        </div>
+        <p v-else class="mt-4 text-sm text-gray-400">暂无到期信息</p>
       </div>
     </div>
   </section>

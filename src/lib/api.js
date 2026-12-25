@@ -251,3 +251,26 @@ export async function testSubscription(url, userAgent) {
         return { success: false, message: '网络请求失败，请检查网络连接' };
     }
 }
+
+/** 流量历史快照（趋势图数据） */
+export async function fetchTrafficHistory() {
+    try {
+        const res = await fetch('/api/traffic_history');
+        if (!res.ok) return [];
+        const data = await res.json();
+        return Array.isArray(data.history) ? data.history : [];
+    } catch { return []; }
+}
+
+export async function recordTrafficSnapshot({ totalUsed, total, remaining }) {
+    try {
+        const res = await fetch('/api/traffic_history', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ totalUsed, total, remaining })
+        });
+        if (!res.ok) return null;
+        const data = await res.json();
+        return Array.isArray(data.history) ? data.history : null;
+    } catch { return null; }
+}

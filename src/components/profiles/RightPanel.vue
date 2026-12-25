@@ -67,8 +67,8 @@ onUnmounted(() => {
 
 <template>
   <div>
-    <div class="bg-white/90 dark:bg-gray-900/80 backdrop-blur-md card-shadow hover:card-shadow-hover p-6 rounded-2xl transition-all duration-300">
-      <h3 class="text-lg font-bold text-gray-900 dark:text-white mb-4 list-item-animation" style="--delay-index: 0">生成订阅链接</h3>
+    <div class="rounded-3xl bg-white/80 dark:bg-gray-900/70 px-5 py-5 ring-1 ring-black/5 dark:ring-white/5">
+      <h3 class="mb-4 text-base font-semibold text-gray-900 dark:text-white">生成订阅链接</h3>
 
       <div class="mb-4 list-item-animation" style="--delay-index: 1">
         <label class="block text-sm font-medium text-gray-700 dark:text-gray-300 mb-1">1. 选择订阅内容</label>

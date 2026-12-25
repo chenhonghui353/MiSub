@@ -154,6 +154,9 @@ export async function handleApiRequest(request, env) {
         case '/preview/content':
             return await handlePreviewContentRequest(request, env);
 
+        case '/traffic_history':
+            return await handleTrafficHistory(request, env);
+
         case '/settings':
             if (request.method === 'GET') {
                 return await handleSettingsGet(env);
@@ -290,4 +293,40 @@ async function handleExternalFetchRequest(request, env) {
 
         return createErrorResponse(errorMessage, 500);
     }
+}
+/**
+ * 流量历史快照：每天一条总流量记录，存 KV，供前端画趋势图。
+ * GET 返回全部历史；POST 上报今日总量（同日覆盖，保留最近 90 天）。
+ */
+const KV_KEY_TRAFFIC_HISTORY = 'traffic_history_v1';
+
+async function handleTrafficHistory(request, env) {
+    if (!env.MISUB_KV) {
+        return createJsonResponse({ success: false, message: 'KV 未配置' }, 400);
+    }
+    if (request.method === 'GET') {
+        const history = (await env.MISUB_KV.get(KV_KEY_TRAFFIC_HISTORY, 'json')) || [];
+        return createJsonResponse({ success: true, history });
+    }
+    if (request.method === 'POST') {
+        let body;
+        try { body = await request.json(); } catch { return createErrorResponse('Invalid JSON format', 400); }
+        const totalUsed = Number(body?.totalUsed);
+        const total = Number(body?.total);
+        const remaining = Number(body?.remaining);
+        if (![totalUsed, total, remaining].every((n) => Number.isFinite(n) && n >= 0) || total <= 0) {
+            return createErrorResponse('Invalid traffic snapshot', 400);
+        }
+        // 以北京时间日期为快照日
+        const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' }).format(new Date());
+        const history = (await env.MISUB_KV.get(KV_KEY_TRAFFIC_HISTORY, 'json')) || [];
+        const entry = { date, totalUsed, total, remaining, updatedAt: new Date().toISOString() };
+        const idx = history.findIndex((h) => h.date === date);
+        if (idx >= 0) history[idx] = entry; else history.push(entry);
+        history.sort((a, b) => a.date.localeCompare(b.date));
+        const trimmed = history.slice(-90);
+        await env.MISUB_KV.put(KV_KEY_TRAFFIC_HISTORY, JSON.stringify(trimmed));
+        return createJsonResponse({ success: true, history: trimmed });
+    }
+    return createJsonResponse('Method Not Allowed', 405);
 }

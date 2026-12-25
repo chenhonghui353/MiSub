@@ -8,6 +8,7 @@ import { useSubscriptions } from '../../../composables/useSubscriptions.js';
 import { useManualNodes } from '../../../composables/useManualNodes.js';
 import { useProfiles } from '../../../composables/useProfiles.js';
 import { storeToRefs } from 'pinia'; // Added
+import { fetchTrafficHistory, recordTrafficSnapshot } from '../../../lib/api.js';
 
 // --- Component Imports ---
 import RightPanel from '../../profiles/RightPanel.vue';
@@ -36,6 +37,9 @@ const { clearDirty } = dataStore; // Don't destructure markDirty directly
 console.log('Dashboard: setup running');
 
 const saveState = ref('idle');
+const trafficHistory = ref([]);
+const lastUpdated = ref(null);
+const isRefreshing = ref(false);
 
 // Wrapper for markDirty to also reset saveState
 const markDirty = () => {
@@ -54,7 +58,7 @@ const {
   subscriptions, subsCurrentPage, subsTotalPages, paginatedSubscriptions,
   changeSubsPage, addSubscription, updateSubscription, deleteSubscription, deleteAllSubscriptions,
   addSubscriptionsFromBulk, handleUpdateNodeCount, batchUpdateAllSubscriptions, startAutoUpdate, stopAutoUpdate,
-  reorderSubscriptions, 
+  reorderSubscriptions, refreshAllSilent, sortMode, setSortMode,
 } = useSubscriptions(markDirty);
 
 const {
@@ -102,6 +106,35 @@ const initializeState = async () => {
             nodes: manualNodes.value?.length 
         });
         clearDirty();
+        // 拉取流量历史，并静默刷新一遍最新流量/节点数（5 分钟内打开过则跳过）
+        trafficHistory.value = await fetchTrafficHistory();
+        const lastAuto = Number(localStorage.getItem('misub_last_auto_refresh') || 0);
+        if (Date.now() - lastAuto > 5 * 60 * 1000) {
+            isRefreshing.value = true;
+            try {
+                await refreshAllSilent();
+                localStorage.setItem('misub_last_auto_refresh', String(Date.now()));
+                lastUpdated.value = Date.now();
+                // 记录今日流量快照（趋势图数据）
+                const REASONABLE_LIMIT = 10 * 1024 ** 5;
+                let totalUsed = 0, total = 0;
+                for (const sub of subscriptions.value) {
+                    const info = sub.userInfo;
+                    if (sub.enabled && info && info.total > 0 && info.total < REASONABLE_LIMIT) {
+                        totalUsed += (info.upload || 0) + (info.download || 0);
+                        total += info.total;
+                    }
+                }
+                if (total > 0) {
+                    const history = await recordTrafficSnapshot({
+                        totalUsed, total, remaining: Math.max(0, total - totalUsed)
+                    });
+                    if (history) trafficHistory.value = history;
+                }
+            } finally {
+                isRefreshing.value = false;
+            }
+        }
     } catch (e) {
         console.error('Dashboard: initializeState error', e);
     }
@@ -377,6 +410,9 @@ const handleSaveNode = () => {
       :subscriptions="subscriptions"
       :manual-node-count="manualNodes.length"
       :profile-count="profiles.length"
+      :history="trafficHistory"
+      :last-updated="lastUpdated"
+      :is-refreshing="isRefreshing"
     />
 
     <!-- Dirty State Banner -->
@@ -415,6 +451,8 @@ const handleSaveNode = () => {
           :current-page="subsCurrentPage"
           :total-pages="subsTotalPages"
           :is-sorting="isSortingSubs"
+          :sort-mode="sortMode"
+          @update-sort="setSortMode"
           @add="handleAddSubscription"
           @delete="handleDeleteSubscriptionWithCleanup"
           @change-page="changeSubsPage"
