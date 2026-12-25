@@ -388,13 +388,15 @@ const donut = computed(() => {
           <svg class="h-4 w-4 shrink-0 text-gray-300 transition-transform duration-300 dark:text-gray-600" :class="{ 'rotate-180': openSections.trend }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
         </button>
         <div v-show="openSections.trend" class="px-5 pb-5 sm:px-6">
-        <div v-if="trend.bars.length" class="mt-5 flex h-28 items-end gap-1.5">
-                  <div v-for="bar in trend.bars" :key="bar.date" class="group flex min-w-0 flex-1 flex-col items-center gap-1.5">
-                    <span class="text-[10px] tabular-nums text-gray-400 opacity-0 transition-opacity group-hover:opacity-100">{{ formatBytes(bar.bytes) }}</span>
-                    <div class="w-full rounded-t-md bg-emerald-400/80 dark:bg-emerald-500/60 transition-all duration-500" :style="{ height: bar.height + '%' }" :title="`${bar.date}：${formatBytes(bar.bytes)}`"></div>
-                    <span class="text-[10px] tabular-nums text-gray-400">{{ bar.label }}</span>
-                  </div>
-                </div>
+        <div v-if="trend.bars.length" class="mt-5 flex h-28 gap-1.5">
+          <div v-for="bar in trend.bars" :key="bar.date" class="group flex h-full min-w-0 flex-1 flex-col items-center gap-1.5">
+            <span class="text-[10px] tabular-nums text-gray-400">{{ formatBytes(bar.bytes) }}</span>
+            <div class="flex w-full flex-1 items-end">
+              <div class="w-full rounded-t-md bg-emerald-400/80 transition-all duration-500 dark:bg-emerald-500/60" :style="{ height: bar.height + '%' }" :title="`${bar.date}：${formatBytes(bar.bytes)}`"></div>
+            </div>
+            <span class="text-[10px] tabular-nums text-gray-400">{{ bar.label }}</span>
+          </div>
+        </div>
                 <div v-if="subUsage7d.length" class="mt-5 border-t border-gray-100 pt-4 dark:border-white/5">
                   <p class="text-xs text-gray-400">近 7 天各订阅用量</p>
                   <div class="mt-3 space-y-2.5">
