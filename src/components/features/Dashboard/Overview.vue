@@ -1,5 +1,5 @@
 <script setup>
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 
 const props = defineProps({
   subscriptions: { type: Array, default: () => [] },
@@ -202,6 +202,27 @@ const regionRows = computed(() => {
   }));
 });
 
+// 二级内容折叠状态（记住展开了哪几项）
+const openSections = ref(JSON.parse(localStorage.getItem('overviewOpenSections') || '{}'));
+const toggleSection = (key) => {
+  openSections.value = { ...openSections.value, [key]: !openSections.value[key] };
+  localStorage.setItem('overviewOpenSections', JSON.stringify(openSections.value));
+};
+
+const sectionSummaries = computed(() => ({
+  usage: usageBars.value.length ? `最高 ${Math.max(...usageBars.value.map((x) => x.traffic.percent)).toFixed(0)}%` : '',
+  nodes: donut.value.total ? `${donut.value.total} 个节点` : '',
+  trend: trend.value.avgDaily > 0
+    ? `日均 ${formatBytes(trend.value.avgDaily)}${trend.value.estDays !== null ? ` · 剩余约 ${trend.value.estDays} 天` : ''}`
+    : `已记录 ${trend.value.recordedDays} 天`,
+  expiry: expiryTimeline.value.length
+    ? (expiryTimeline.value[0].days < 0 ? '有已过期' : `最近 ${expiryTimeline.value[0].days} 天后到期`)
+    : '',
+  region: regionRows.value.length
+    ? `${regionRows.value[0].name}最多 · 共 ${props.regionDistribution.totalNodes} 个`
+    : (props.regionDistribution ? '暂无数据' : '统计中…'),
+}));
+
 const barColor = (percent) =>
   percent >= 95 ? 'bg-red-500' : percent >= 80 ? 'bg-amber-500' : 'bg-emerald-500';
 
@@ -290,10 +311,15 @@ const donut = computed(() => {
       </div>
     </div>
 
-    <!-- 图表：流量使用率 + 节点分布 -->
-    <div class="grid grid-cols-1 gap-4 lg:grid-cols-5">
-      <div class="rounded-3xl bg-white/80 dark:bg-gray-900/70 ring-1 ring-black/5 dark:ring-white/5 px-5 py-5 sm:px-6 lg:col-span-3">
-        <p class="text-sm text-gray-500 dark:text-gray-400">各订阅流量使用率</p>
+    <!-- 二级内容：折叠展示，默认收起 -->
+    <div class="divide-y divide-gray-100 overflow-hidden rounded-3xl bg-white/80 ring-1 ring-black/5 dark:divide-white/5 dark:bg-gray-900/70 dark:ring-white/5">
+      <div>
+        <button class="flex w-full items-center gap-3 px-5 py-4 text-left sm:px-6" @click="toggleSection('usage')">
+          <span class="text-sm font-medium text-gray-700 dark:text-gray-200">各订阅流量使用率</span>
+          <span class="ml-auto truncate text-xs tabular-nums text-gray-400">{{ sectionSummaries.usage }}</span>
+          <svg class="h-4 w-4 shrink-0 text-gray-300 transition-transform duration-300 dark:text-gray-600" :class="{ 'rotate-180': openSections.usage }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
+        </button>
+        <div v-show="openSections.usage" class="px-5 pb-5 sm:px-6">
         <div v-if="usageBars.length" class="mt-4 space-y-4">
           <div v-for="{ sub, traffic } in usageBars" :key="sub.id">
             <div class="flex items-baseline justify-between gap-3 text-sm">
@@ -313,10 +339,15 @@ const donut = computed(() => {
           </div>
         </div>
         <p v-else class="mt-4 text-sm text-gray-400">暂无数据</p>
+        </div>
       </div>
-
-      <div class="rounded-3xl bg-white/80 dark:bg-gray-900/70 ring-1 ring-black/5 dark:ring-white/5 px-5 py-5 sm:px-6 lg:col-span-2">
-        <p class="text-sm text-gray-500 dark:text-gray-400">节点分布</p>
+      <div>
+        <button class="flex w-full items-center gap-3 px-5 py-4 text-left sm:px-6" @click="toggleSection('nodes')">
+          <span class="text-sm font-medium text-gray-700 dark:text-gray-200">节点分布（按订阅）</span>
+          <span class="ml-auto truncate text-xs tabular-nums text-gray-400">{{ sectionSummaries.nodes }}</span>
+          <svg class="h-4 w-4 shrink-0 text-gray-300 transition-transform duration-300 dark:text-gray-600" :class="{ 'rotate-180': openSections.nodes }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
+        </button>
+        <div v-show="openSections.nodes" class="px-5 pb-5 sm:px-6">
         <div v-if="donut.total > 0" class="mt-4 flex items-center gap-5">
           <div class="relative shrink-0">
             <svg width="112" height="112" viewBox="0 0 112 112" class="-rotate-90">
@@ -347,43 +378,47 @@ const donut = computed(() => {
           </ul>
         </div>
         <p v-else class="mt-4 text-sm text-gray-400">暂无节点数据</p>
-      </div>
-    </div>
-    <!-- 流量趋势 + 到期时间轴 -->
-    <div class="grid grid-cols-1 gap-4 lg:grid-cols-5">
-      <div class="rounded-3xl bg-white/80 dark:bg-gray-900/70 ring-1 ring-black/5 dark:ring-white/5 px-5 py-5 sm:px-6 lg:col-span-3">
-        <div class="flex items-baseline justify-between">
-          <p class="text-sm text-gray-500 dark:text-gray-400">每日流量用量</p>
-          <p v-if="trend.avgDaily > 0" class="text-xs tabular-nums text-gray-400">
-            日均 {{ formatBytes(trend.avgDaily) }}<span v-if="trend.estDays !== null"> · 剩余约可用 {{ trend.estDays }} 天</span>
-          </p>
-        </div>
-        <div v-if="trend.bars.length" class="mt-5 flex h-28 items-end gap-1.5">
-          <div v-for="bar in trend.bars" :key="bar.date" class="group flex min-w-0 flex-1 flex-col items-center gap-1.5">
-            <span class="text-[10px] tabular-nums text-gray-400 opacity-0 transition-opacity group-hover:opacity-100">{{ formatBytes(bar.bytes) }}</span>
-            <div class="w-full rounded-t-md bg-emerald-400/80 dark:bg-emerald-500/60 transition-all duration-500" :style="{ height: bar.height + '%' }" :title="`${bar.date}：${formatBytes(bar.bytes)}`"></div>
-            <span class="text-[10px] tabular-nums text-gray-400">{{ bar.label }}</span>
-          </div>
-        </div>
-        <div v-if="subUsage7d.length" class="mt-5 border-t border-gray-100 pt-4 dark:border-white/5">
-          <p class="text-xs text-gray-400">近 7 天各订阅用量</p>
-          <div class="mt-3 space-y-2.5">
-            <div v-for="row in subUsage7d" :key="row.id" class="flex items-center gap-3 text-sm">
-              <span class="w-28 shrink-0 truncate text-gray-600 dark:text-gray-300" :title="row.name">{{ row.name }}</span>
-              <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
-                <div class="h-full rounded-full bg-teal-400 transition-all duration-500" :style="{ width: row.width + '%' }"></div>
-              </div>
-              <span class="w-20 shrink-0 text-right tabular-nums text-gray-500 dark:text-gray-400">{{ formatBytes(row.bytes) }}</span>
-            </div>
-          </div>
-        </div>
-        <p v-else class="mt-4 text-sm leading-relaxed text-gray-400">
-          趋势数据记录中（已记录 {{ trend.recordedDays }} 天）。每天打开页面会自动记一条，明天起这里会显示每日用量柱状图和剩余可用天数估算。
-        </p>
-      </div>
 
-      <div class="rounded-3xl bg-white/80 dark:bg-gray-900/70 ring-1 ring-black/5 dark:ring-white/5 px-5 py-5 sm:px-6 lg:col-span-2">
-        <p class="text-sm text-gray-500 dark:text-gray-400">到期时间轴</p>
+        </div>
+      </div>
+      <div>
+        <button class="flex w-full items-center gap-3 px-5 py-4 text-left sm:px-6" @click="toggleSection('trend')">
+          <span class="text-sm font-medium text-gray-700 dark:text-gray-200">每日流量用量</span>
+          <span class="ml-auto truncate text-xs tabular-nums text-gray-400">{{ sectionSummaries.trend }}</span>
+          <svg class="h-4 w-4 shrink-0 text-gray-300 transition-transform duration-300 dark:text-gray-600" :class="{ 'rotate-180': openSections.trend }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
+        </button>
+        <div v-show="openSections.trend" class="px-5 pb-5 sm:px-6">
+        <div v-if="trend.bars.length" class="mt-5 flex h-28 items-end gap-1.5">
+                  <div v-for="bar in trend.bars" :key="bar.date" class="group flex min-w-0 flex-1 flex-col items-center gap-1.5">
+                    <span class="text-[10px] tabular-nums text-gray-400 opacity-0 transition-opacity group-hover:opacity-100">{{ formatBytes(bar.bytes) }}</span>
+                    <div class="w-full rounded-t-md bg-emerald-400/80 dark:bg-emerald-500/60 transition-all duration-500" :style="{ height: bar.height + '%' }" :title="`${bar.date}：${formatBytes(bar.bytes)}`"></div>
+                    <span class="text-[10px] tabular-nums text-gray-400">{{ bar.label }}</span>
+                  </div>
+                </div>
+                <div v-if="subUsage7d.length" class="mt-5 border-t border-gray-100 pt-4 dark:border-white/5">
+                  <p class="text-xs text-gray-400">近 7 天各订阅用量</p>
+                  <div class="mt-3 space-y-2.5">
+                    <div v-for="row in subUsage7d" :key="row.id" class="flex items-center gap-3 text-sm">
+                      <span class="w-28 shrink-0 truncate text-gray-600 dark:text-gray-300" :title="row.name">{{ row.name }}</span>
+                      <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
+                        <div class="h-full rounded-full bg-teal-400 transition-all duration-500" :style="{ width: row.width + '%' }"></div>
+                      </div>
+                      <span class="w-20 shrink-0 text-right tabular-nums text-gray-500 dark:text-gray-400">{{ formatBytes(row.bytes) }}</span>
+                    </div>
+                  </div>
+                </div>
+        <p v-if="!trend.bars.length" class="mt-4 text-sm leading-relaxed text-gray-400">
+          趋势数据记录中（已记录 {{ trend.recordedDays }} 天）。每天自动记一条，明天起这里会显示每日用量柱状图和剩余可用天数估算。
+        </p>
+        </div>
+      </div>
+      <div>
+        <button class="flex w-full items-center gap-3 px-5 py-4 text-left sm:px-6" @click="toggleSection('expiry')">
+          <span class="text-sm font-medium text-gray-700 dark:text-gray-200">到期时间轴</span>
+          <span class="ml-auto truncate text-xs tabular-nums text-gray-400">{{ sectionSummaries.expiry }}</span>
+          <svg class="h-4 w-4 shrink-0 text-gray-300 transition-transform duration-300 dark:text-gray-600" :class="{ 'rotate-180': openSections.expiry }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
+        </button>
+        <div v-show="openSections.expiry" class="px-5 pb-5 sm:px-6">
         <div v-if="expiryTimeline.length" class="mt-4 space-y-3.5">
           <div v-for="item in expiryTimeline" :key="item.id">
             <div class="flex items-baseline justify-between gap-3 text-sm">
@@ -402,26 +437,29 @@ const donut = computed(() => {
           </div>
         </div>
         <p v-else class="mt-4 text-sm text-gray-400">暂无到期信息</p>
-      </div>
-    </div>
-    <!-- 节点地区分布 -->
-    <div class="rounded-3xl bg-white/80 dark:bg-gray-900/70 ring-1 ring-black/5 dark:ring-white/5 px-5 py-5 sm:px-6">
-      <div class="flex items-baseline justify-between">
-        <p class="text-sm text-gray-500 dark:text-gray-400">节点地区分布</p>
-        <p v-if="regionDistribution" class="text-xs tabular-nums text-gray-400">
-          共 {{ regionDistribution.totalNodes }} 个节点<span v-if="regionDistribution.failed?.length"> · {{ regionDistribution.failed.length }} 个订阅拉取失败</span>
-        </p>
-      </div>
-      <div v-if="regionRows.length" class="mt-4 grid grid-cols-1 gap-x-8 gap-y-3 sm:grid-cols-2">
-        <div v-for="row in regionRows" :key="row.name" class="flex items-center gap-3 text-sm">
-          <span class="w-16 shrink-0 text-gray-600 dark:text-gray-300">{{ row.name }}</span>
-          <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
-            <div class="h-full rounded-full transition-all duration-500" :class="row.name === '其他' ? 'bg-gray-300 dark:bg-gray-600' : 'bg-emerald-500'" :style="{ width: row.width + '%' }"></div>
-          </div>
-          <span class="w-16 shrink-0 text-right tabular-nums text-gray-500 dark:text-gray-400">{{ row.count }} · {{ row.percent }}%</span>
+
         </div>
       </div>
-      <p v-else class="mt-4 text-sm text-gray-400">{{ regionDistribution ? '暂无节点数据' : '正在统计各订阅节点地区…' }}</p>
+      <div>
+        <button class="flex w-full items-center gap-3 px-5 py-4 text-left sm:px-6" @click="toggleSection('region')">
+          <span class="text-sm font-medium text-gray-700 dark:text-gray-200">节点地区分布</span>
+          <span class="ml-auto truncate text-xs tabular-nums text-gray-400">{{ sectionSummaries.region }}</span>
+          <svg class="h-4 w-4 shrink-0 text-gray-300 transition-transform duration-300 dark:text-gray-600" :class="{ 'rotate-180': openSections.region }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
+        </button>
+        <div v-show="openSections.region" class="px-5 pb-5 sm:px-6">
+        <div v-if="regionRows.length" class="mt-4 grid grid-cols-1 gap-x-8 gap-y-3 sm:grid-cols-2">
+                <div v-for="row in regionRows" :key="row.name" class="flex items-center gap-3 text-sm">
+                  <span class="w-16 shrink-0 text-gray-600 dark:text-gray-300">{{ row.name }}</span>
+                  <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
+                    <div class="h-full rounded-full transition-all duration-500" :class="row.name === '其他' ? 'bg-gray-300 dark:bg-gray-600' : 'bg-emerald-500'" :style="{ width: row.width + '%' }"></div>
+                  </div>
+                  <span class="w-16 shrink-0 text-right tabular-nums text-gray-500 dark:text-gray-400">{{ row.count }} · {{ row.percent }}%</span>
+                </div>
+              </div>
+              <p v-else class="mt-4 text-sm text-gray-400">{{ regionDistribution ? '暂无节点数据' : '正在统计各订阅节点地区…' }}</p>
+
+        </div>
+      </div>
     </div>
   </section>
 </template>

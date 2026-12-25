@@ -347,7 +347,7 @@ async function handleTrafficHistory(request, env) {
  * 节点地区分布：拉取各启用订阅的节点名，按地区关键词分类计数。
  * 结果缓存 KV 6 小时，?refresh=1 强制刷新。
  */
-const KV_KEY_REGION_CACHE = 'region_distribution_v1';
+const KV_KEY_REGION_CACHE = 'region_distribution_v2';
 const REGIONS = [
     ['香港', /香港|hong\s?kong|🇭🇰|\bHK\b/i],
     ['台湾', /台湾|台灣|taiwan|台北|🇹🇼|\bTW\b/i],
@@ -389,9 +389,10 @@ function extractNodeNames(text) {
             try { names.push(decodeURIComponent(trimmed.slice(hashIdx + 1))); } catch { names.push(trimmed.slice(hashIdx + 1)); }
         }
     }
-    // Clash YAML 格式兜底：- name: xxx
-    if (!names.length) {
-        for (const m of text.matchAll(/^\s*-?\s*name:\s*["']?([^"'\n]+)["']?\s*$/gm)) {
+    // Clash YAML 格式兜底：proxies 段内的 name: xxx（含 flow 写法 {name: xxx, ...}）
+    if (!names.length && text.includes('proxies:')) {
+        const proxiesSection = text.split(/proxy-groups:/)[0];
+        for (const m of proxiesSection.matchAll(/name:\s*["']?([^,"'\n}]+)["']?/g)) {
             names.push(m[1].trim());
         }
     }
@@ -427,7 +428,7 @@ async function handleRegionDistribution(request, env) {
         try {
             const res = await Promise.race([
                 fetch(new Request(sub.url, {
-                    headers: { 'User-Agent': 'clash-verge/v2.4.3' },
+                    headers: { 'User-Agent': 'v2rayN/7.23' },
                     redirect: 'follow',
                     cf: { insecureSkipVerify: true }
                 })),
