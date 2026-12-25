@@ -8,6 +8,7 @@ const props = defineProps({
   history: { type: Array, default: () => [] },
   lastUpdated: { type: Number, default: null },
   isRefreshing: { type: Boolean, default: false },
+  regionDistribution: { type: Object, default: null },
 });
 
 const REASONABLE_LIMIT = 10 * 1024 ** 5; // 10 PB，超过视为无限流量不计入
@@ -169,6 +170,36 @@ const trend = computed(() => {
     estDays,
     recordedDays: points.length,
   };
+});
+
+// 近 7 天各订阅用量（首尾快照差）
+const subUsage7d = computed(() => {
+  const points = [...props.history].filter((h) => h.subs).sort((a, b) => a.date.localeCompare(b.date));
+  if (points.length < 2) return [];
+  const last = points[points.length - 1];
+  const cutoff = new Date(last.date).getTime() - 7 * 86400000;
+  const first = points.find((h) => new Date(h.date).getTime() >= cutoff) || points[0];
+  if (first.date === last.date) return [];
+  const rows = [];
+  for (const [id, cur] of Object.entries(last.subs)) {
+    const prev = first.subs?.[id];
+    if (!prev) continue;
+    const diff = cur.used - prev.used;
+    if (diff > 0) rows.push({ id, name: cur.name || '未命名订阅', bytes: diff });
+  }
+  const max = Math.max(...rows.map((r) => r.bytes), 1);
+  return rows.sort((a, b) => b.bytes - a.bytes).map((r) => ({ ...r, width: Math.max(3, (r.bytes / max) * 100) }));
+});
+
+const regionRows = computed(() => {
+  const data = props.regionDistribution;
+  if (!data?.regions?.length) return [];
+  const max = Math.max(...data.regions.map((r) => r.count), 1);
+  return data.regions.map((r) => ({
+    ...r,
+    width: Math.max(3, (r.count / max) * 100),
+    percent: data.totalNodes ? Math.round((r.count / data.totalNodes) * 100) : 0,
+  }));
 });
 
 const barColor = (percent) =>
@@ -334,6 +365,18 @@ const donut = computed(() => {
             <span class="text-[10px] tabular-nums text-gray-400">{{ bar.label }}</span>
           </div>
         </div>
+        <div v-if="subUsage7d.length" class="mt-5 border-t border-gray-100 pt-4 dark:border-white/5">
+          <p class="text-xs text-gray-400">近 7 天各订阅用量</p>
+          <div class="mt-3 space-y-2.5">
+            <div v-for="row in subUsage7d" :key="row.id" class="flex items-center gap-3 text-sm">
+              <span class="w-28 shrink-0 truncate text-gray-600 dark:text-gray-300" :title="row.name">{{ row.name }}</span>
+              <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
+                <div class="h-full rounded-full bg-teal-400 transition-all duration-500" :style="{ width: row.width + '%' }"></div>
+              </div>
+              <span class="w-20 shrink-0 text-right tabular-nums text-gray-500 dark:text-gray-400">{{ formatBytes(row.bytes) }}</span>
+            </div>
+          </div>
+        </div>
         <p v-else class="mt-4 text-sm leading-relaxed text-gray-400">
           趋势数据记录中（已记录 {{ trend.recordedDays }} 天）。每天打开页面会自动记一条，明天起这里会显示每日用量柱状图和剩余可用天数估算。
         </p>
@@ -360,6 +403,25 @@ const donut = computed(() => {
         </div>
         <p v-else class="mt-4 text-sm text-gray-400">暂无到期信息</p>
       </div>
+    </div>
+    <!-- 节点地区分布 -->
+    <div class="rounded-3xl bg-white/80 dark:bg-gray-900/70 ring-1 ring-black/5 dark:ring-white/5 px-5 py-5 sm:px-6">
+      <div class="flex items-baseline justify-between">
+        <p class="text-sm text-gray-500 dark:text-gray-400">节点地区分布</p>
+        <p v-if="regionDistribution" class="text-xs tabular-nums text-gray-400">
+          共 {{ regionDistribution.totalNodes }} 个节点<span v-if="regionDistribution.failed?.length"> · {{ regionDistribution.failed.length }} 个订阅拉取失败</span>
+        </p>
+      </div>
+      <div v-if="regionRows.length" class="mt-4 grid grid-cols-1 gap-x-8 gap-y-3 sm:grid-cols-2">
+        <div v-for="row in regionRows" :key="row.name" class="flex items-center gap-3 text-sm">
+          <span class="w-16 shrink-0 text-gray-600 dark:text-gray-300">{{ row.name }}</span>
+          <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
+            <div class="h-full rounded-full transition-all duration-500" :class="row.name === '其他' ? 'bg-gray-300 dark:bg-gray-600' : 'bg-emerald-500'" :style="{ width: row.width + '%' }"></div>
+          </div>
+          <span class="w-16 shrink-0 text-right tabular-nums text-gray-500 dark:text-gray-400">{{ row.count }} · {{ row.percent }}%</span>
+        </div>
+      </div>
+      <p v-else class="mt-4 text-sm text-gray-400">{{ regionDistribution ? '暂无节点数据' : '正在统计各订阅节点地区…' }}</p>
     </div>
   </section>
 </template>

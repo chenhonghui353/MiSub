@@ -262,15 +262,25 @@ export async function fetchTrafficHistory() {
     } catch { return []; }
 }
 
-export async function recordTrafficSnapshot({ totalUsed, total, remaining }) {
+export async function recordTrafficSnapshot({ totalUsed, total, remaining, subs }) {
     try {
         const res = await fetch('/api/traffic_history', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ totalUsed, total, remaining })
+            body: JSON.stringify({ totalUsed, total, remaining, subs })
         });
         if (!res.ok) return null;
         const data = await res.json();
         return Array.isArray(data.history) ? data.history : null;
+    } catch { return null; }
+}
+
+/** 节点地区分布（后端缓存 6 小时） */
+export async function fetchRegionDistribution() {
+    try {
+        const res = await fetch('/api/region_distribution');
+        if (!res.ok) return null;
+        const data = await res.json();
+        return data.success ? data : null;
     } catch { return null; }
 }

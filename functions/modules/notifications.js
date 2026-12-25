@@ -289,6 +289,36 @@ export async function handleCronTrigger(env) {
         }
     }
 
+    // 记录今日流量快照（趋势图数据，含各订阅明细）
+    try {
+        if (env.MISUB_KV) {
+            const REASONABLE_LIMIT = 10 * 1024 ** 5;
+            let totalUsed = 0, total = 0;
+            const subs = {};
+            for (const sub of allSubs) {
+                const info = sub.userInfo;
+                if (sub.enabled && sub.url?.startsWith('http') && info && info.total > 0 && info.total < REASONABLE_LIMIT) {
+                    const used = (info.upload || 0) + (info.download || 0);
+                    totalUsed += used;
+                    total += info.total;
+                    subs[sub.id] = { name: sub.name || '', used, total: info.total };
+                }
+            }
+            if (total > 0) {
+                const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' }).format(new Date());
+                const history = (await env.MISUB_KV.get('traffic_history_v1', 'json')) || [];
+                const entry = { date, totalUsed, total, remaining: Math.max(0, total - totalUsed), subs, updatedAt: new Date().toISOString() };
+                const idx = history.findIndex((h) => h.date === date);
+                if (idx >= 0) history[idx] = entry; else history.push(entry);
+                history.sort((a, b) => a.date.localeCompare(b.date));
+                await env.MISUB_KV.put('traffic_history_v1', JSON.stringify(history.slice(-90)));
+                console.log(`[Cron] Traffic snapshot recorded for ${date}`);
+            }
+        }
+    } catch (e) {
+        console.error('[Cron] Failed to record traffic snapshot:', e.message);
+    }
+
     const summary = {
         success: true,
         summary: {

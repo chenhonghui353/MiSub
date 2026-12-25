@@ -157,6 +157,9 @@ export async function handleApiRequest(request, env) {
         case '/traffic_history':
             return await handleTrafficHistory(request, env);
 
+        case '/region_distribution':
+            return await handleRegionDistribution(request, env);
+
         case '/settings':
             if (request.method === 'GET') {
                 return await handleSettingsGet(env);
@@ -320,7 +323,16 @@ async function handleTrafficHistory(request, env) {
         // 以北京时间日期为快照日
         const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' }).format(new Date());
         const history = (await env.MISUB_KV.get(KV_KEY_TRAFFIC_HISTORY, 'json')) || [];
-        const entry = { date, totalUsed, total, remaining, updatedAt: new Date().toISOString() };
+        const subs = {};
+        if (body?.subs && typeof body.subs === 'object') {
+            for (const [id, v] of Object.entries(body.subs).slice(0, 50)) {
+                const used = Number(v?.used), subTotal = Number(v?.total);
+                if (Number.isFinite(used) && used >= 0 && Number.isFinite(subTotal) && subTotal > 0) {
+                    subs[String(id).slice(0, 64)] = { name: String(v?.name || '').slice(0, 64), used, total: subTotal };
+                }
+            }
+        }
+        const entry = { date, totalUsed, total, remaining, subs, updatedAt: new Date().toISOString() };
         const idx = history.findIndex((h) => h.date === date);
         if (idx >= 0) history[idx] = entry; else history.push(entry);
         history.sort((a, b) => a.date.localeCompare(b.date));
@@ -329,4 +341,108 @@ async function handleTrafficHistory(request, env) {
         return createJsonResponse({ success: true, history: trimmed });
     }
     return createJsonResponse('Method Not Allowed', 405);
+}
+
+/**
+ * 节点地区分布：拉取各启用订阅的节点名，按地区关键词分类计数。
+ * 结果缓存 KV 6 小时，?refresh=1 强制刷新。
+ */
+const KV_KEY_REGION_CACHE = 'region_distribution_v1';
+const REGIONS = [
+    ['香港', /香港|hong\s?kong|🇭🇰|\bHK\b/i],
+    ['台湾', /台湾|台灣|taiwan|台北|🇹🇼|\bTW\b/i],
+    ['日本', /日本|japan|东京|東京|大阪|🇯🇵|\bJP\b/i],
+    ['韩国', /韩国|韓國|korea|首尔|首爾|🇰🇷|\bKR\b/i],
+    ['新加坡', /新加坡|singapore|狮城|🇸🇬|\bSG\b/i],
+    ['美国', /美国|美國|united states|洛杉矶|洛杉磯|纽约|紐約|西雅图|圣何塞|芝加哥|达拉斯|🇺🇸|\bUS\b|\bUSA\b/i],
+    ['英国', /英国|英國|united kingdom|伦敦|倫敦|🇬🇧|\bUK\b|\bGB\b/i],
+    ['德国', /德国|德國|germany|法兰克福|🇩🇪|\bDE\b/i],
+    ['法国', /法国|法國|france|巴黎|🇫🇷|\bFR\b/i],
+    ['加拿大', /加拿大|canada|多伦多|温哥华|🇨🇦|\bCA\b/i],
+    ['澳大利亚', /澳大利亚|澳洲|australia|悉尼|墨尔本|🇦🇺|\bAU\b/i],
+    ['荷兰', /荷兰|荷蘭|netherlands|阿姆斯特丹|🇳🇱|\bNL\b/i],
+    ['印度', /印度|india|孟买|🇮🇳|\bIN\b/i],
+];
+
+function classifyRegion(name) {
+    for (const [region, re] of REGIONS) if (re.test(name)) return region;
+    return '其他';
+}
+
+function extractNodeNames(text) {
+    const names = [];
+    let decoded = text;
+    if (!/^(ss|ssr|vmess|vless|trojan|hysteria2?|hy2?|tuic|anytls|socks5):\/\//m.test(text)) {
+        try { decoded = atob(text.replace(/\s/g, '')); } catch { decoded = text; }
+    }
+    for (const line of decoded.split(/\r?\n/)) {
+        const trimmed = line.trim();
+        if (!trimmed) continue;
+        if (trimmed.startsWith('vmess://')) {
+            try {
+                const json = JSON.parse(atob(trimmed.slice(8).replace(/-/g, '+').replace(/_/g, '/')));
+                if (json.ps) { names.push(String(json.ps)); continue; }
+            } catch { /* fallthrough */ }
+        }
+        const hashIdx = trimmed.lastIndexOf('#');
+        if (/^[a-z0-9+.-]+:\/\//i.test(trimmed) && hashIdx > 0) {
+            try { names.push(decodeURIComponent(trimmed.slice(hashIdx + 1))); } catch { names.push(trimmed.slice(hashIdx + 1)); }
+        }
+    }
+    // Clash YAML 格式兜底：- name: xxx
+    if (!names.length) {
+        for (const m of text.matchAll(/^\s*-?\s*name:\s*["']?([^"'\n]+)["']?\s*$/gm)) {
+            names.push(m[1].trim());
+        }
+    }
+    return names;
+}
+
+async function handleRegionDistribution(request, env) {
+    if (!env.MISUB_KV) return createJsonResponse({ success: false, message: 'KV 未配置' }, 400);
+    const url = new URL(request.url);
+    if (url.searchParams.get('refresh') !== '1') {
+        const cached = await env.MISUB_KV.get(KV_KEY_REGION_CACHE, 'json');
+        if (cached && Date.now() - cached.cachedAt < 6 * 3600 * 1000) {
+            return createJsonResponse({ success: true, ...cached, fromCache: true });
+        }
+    }
+    const storageAdapter = StorageFactory.createAdapter(env, await StorageFactory.getStorageType(env));
+    const allSubs = (await storageAdapter.get(KV_KEY_SUBS)) || [];
+    const counts = {};
+    let totalNodes = 0;
+    const failed = [];
+    const addNames = (names) => {
+        for (const name of names) {
+            const region = classifyRegion(name);
+            counts[region] = (counts[region] || 0) + 1;
+            totalNodes++;
+        }
+    };
+    await Promise.all(allSubs.filter((sub) => sub.enabled).map(async (sub) => {
+        if (!sub.url?.startsWith('http')) {
+            if (sub.name) addNames([sub.name]); // 手动节点
+            return;
+        }
+        try {
+            const res = await Promise.race([
+                fetch(new Request(sub.url, {
+                    headers: { 'User-Agent': 'clash-verge/v2.4.3' },
+                    redirect: 'follow',
+                    cf: { insecureSkipVerify: true }
+                })),
+                new Promise((_, reject) => setTimeout(() => reject(new Error('Timeout')), 10000))
+            ]);
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            addNames(extractNodeNames(await res.text()));
+        } catch {
+            failed.push(sub.name || '未命名订阅');
+        }
+    }));
+    const regions = Object.entries(counts)
+        .map(([name, count]) => ({ name, count }))
+        .sort((a, b) => b.count - a.count);
+    const result = { regions, totalNodes, failed, cachedAt: Date.now() };
+    await env.MISUB_KV.put(KV_KEY_REGION_CACHE, JSON.stringify(result));
+    return createJsonResponse({ success: true, ...result, fromCache: false });
 }
