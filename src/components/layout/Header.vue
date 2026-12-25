@@ -30,7 +30,8 @@ const emit = defineEmits(['logout']);
             <path fill="currentColor" d="M64 100a36 36 0 1 1 36-36a36 36 0 0 1-36 36Zm0-66a30 30 0 1 0 30 30a30 30 0 0 0-30-30Z"/>
             <path fill="currentColor" d="M64 78a14 14 0 1 1 14-14a14 14 0 0 1-14 14Zm0-22a8 8 0 1 0 8 8a8 8 0 0 0-8-8Z"/>
           </svg>
-          <span class="ml-3 text-xl font-bold text-gray-800 dark:text-white">MISUB</span>
+          <span class="ml-3 text-xl font-bold tracking-wide text-gray-800 dark:text-white">MISUB</span>
+          <span class="ml-3 hidden sm:inline-flex items-center rounded-full bg-indigo-50 dark:bg-indigo-950/60 px-2.5 py-1 text-xs font-medium text-indigo-700 dark:text-indigo-300 ring-1 ring-inset ring-indigo-100 dark:ring-indigo-900">订阅管理</span>
         </div>
         
         <div v-if="isLoggedIn" class="flex items-center space-x-2 sm:space-x-3">

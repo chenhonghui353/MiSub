@@ -31,7 +31,7 @@ const submitLogin = async () => {
 <template>
   <div class="w-full max-w-md">
     <!-- 🆕 升级：现代磨砂玻璃卡片 -->
-    <div class="bg-white/90 dark:bg-gray-900/80 backdrop-blur-xl card-shadow hover:card-shadow-hover rounded-3xl p-12 transition-all duration-300">
+    <div class="bg-white/85 dark:bg-gray-900/80 backdrop-blur-xl card-shadow hover:card-shadow-hover rounded-[2rem] ring-1 ring-teal-100/80 dark:ring-white/10 p-10 sm:p-12 transition-all duration-300">
       <div class="flex flex-col items-center">
         <!-- 🆕 升级：动态Logo -->
         <div class="w-20 h-20 mb-6 text-indigo-600 dark:text-indigo-400 transform hover:scale-110 transition-transform duration-300">
@@ -58,7 +58,7 @@ const submitLogin = async () => {
             type="password" 
             autocomplete="current-password" 
             required 
-            class="w-full pl-12 pr-4 py-4 bg-gray-100/90 dark:bg-gray-800/90 backdrop-blur-sm rounded-xl focus:outline-none dark:text-white transition-all duration-200 placeholder:text-gray-400" 
+            class="w-full pl-12 pr-4 py-4 bg-teal-50/60 dark:bg-gray-800/90 backdrop-blur-sm rounded-2xl ring-1 ring-teal-100 dark:ring-white/10 focus:outline-none focus:ring-2 focus:ring-teal-400/70 dark:text-white transition-all duration-200 placeholder:text-gray-400" 
             placeholder="请输入管理员密码"
           >
         </div>
@@ -73,7 +73,7 @@ const submitLogin = async () => {
           <button 
             type="submit" 
             :disabled="isLoading"
-            class="w-full flex justify-center items-center py-4 px-6 rounded-xl text-base font-semibold text-white bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 focus:outline-none disabled:opacity-75 disabled:cursor-not-allowed transition-colors duration-200"
+            class="w-full flex justify-center items-center py-4 px-6 rounded-2xl text-base font-semibold text-white shadow-lg shadow-teal-600/25 bg-gradient-to-r from-indigo-600 to-purple-600 hover:from-indigo-700 hover:to-purple-700 focus:outline-none disabled:opacity-75 disabled:cursor-not-allowed transition-colors duration-200"
           >
             <svg v-if="isLoading" class="animate-spin h-5 w-5 mr-3" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4zm2 5.291A7.962 7.962 0 014 12H0c0 3.042 1.135 5.824 3 7.938l3-2.647z"></path></svg>
             <span class="transition-all duration-200">{{ isLoading ? '登录中...' : '授权访问' }}</span>

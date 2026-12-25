@@ -41,7 +41,7 @@ export const useThemeStore = defineStore('theme', () => {
       if (theme.value === 'dark') {
         themeColorMeta.setAttribute('content', '#0f172a'); // 深色模式背景色
       } else {
-        themeColorMeta.setAttribute('content', '#f8fafc'); // 浅色模式背景色
+        themeColorMeta.setAttribute('content', '#f2fbf8'); // 浅色模式背景色
       }
     }
     

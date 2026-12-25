@@ -3,6 +3,81 @@
 @custom-variant dark (&:is(.dark *));
 
 /*
+  浅色清爽风主题（2026-12-25）
+  不改各组件的类名，只把原靛蓝/紫色板整体映射为薄荷青 + 天空蓝，
+  灰色映射为偏冷的 slate，全站配色随之统一刷新。
+*/
+@theme {
+  --font-sans: ui-sans-system, system-ui, -apple-system, "PingFang SC",
+    "Hiragino Sans GB", "Microsoft YaHei", "Noto Sans SC", sans-serif;
+
+  /* indigo -> teal（主色：薄荷青） */
+  --color-indigo-50: #f0fdfa;
+  --color-indigo-100: #ccfbf1;
+  --color-indigo-200: #99f6e4;
+  --color-indigo-300: #5eead4;
+  --color-indigo-400: #2dd4bf;
+  --color-indigo-500: #14b8a6;
+  --color-indigo-600: #0d9488;
+  --color-indigo-700: #0f766e;
+  --color-indigo-800: #115e59;
+  --color-indigo-900: #134e4a;
+  --color-indigo-950: #042f2e;
+
+  /* purple -> sky（辅色：天空蓝，渐变另一端） */
+  --color-purple-50: #f0f9ff;
+  --color-purple-100: #e0f2fe;
+  --color-purple-200: #bae6fd;
+  --color-purple-300: #7dd3fc;
+  --color-purple-400: #38bdf8;
+  --color-purple-500: #0ea5e9;
+  --color-purple-600: #0284c7;
+  --color-purple-700: #0369a1;
+  --color-purple-800: #075985;
+  --color-purple-900: #0c4a6e;
+  --color-purple-950: #082f49;
+
+  /* violet -> cyan */
+  --color-violet-50: #ecfeff;
+  --color-violet-100: #cffafe;
+  --color-violet-200: #a5f3fc;
+  --color-violet-300: #67e8f9;
+  --color-violet-400: #22d3ee;
+  --color-violet-500: #06b6d4;
+  --color-violet-600: #0891b2;
+  --color-violet-700: #0e7490;
+  --color-violet-800: #155e75;
+  --color-violet-900: #164e63;
+  --color-violet-950: #083344;
+
+  /* blue -> sky，与辅色统一 */
+  --color-blue-50: #f0f9ff;
+  --color-blue-100: #e0f2fe;
+  --color-blue-200: #bae6fd;
+  --color-blue-300: #7dd3fc;
+  --color-blue-400: #38bdf8;
+  --color-blue-500: #0ea5e9;
+  --color-blue-600: #0284c7;
+  --color-blue-700: #0369a1;
+  --color-blue-800: #075985;
+  --color-blue-900: #0c4a6e;
+  --color-blue-950: #082f49;
+
+  /* gray -> slate（偏冷灰，和青色更搭） */
+  --color-gray-50: #f8fafc;
+  --color-gray-100: #f1f5f9;
+  --color-gray-200: #e2e8f0;
+  --color-gray-300: #cbd5e1;
+  --color-gray-400: #94a3b8;
+  --color-gray-500: #64748b;
+  --color-gray-600: #475569;
+  --color-gray-700: #334155;
+  --color-gray-800: #1e293b;
+  --color-gray-900: #0f172a;
+  --color-gray-950: #020617;
+}
+
+/*
   The default border color has changed to `currentcolor` in Tailwind CSS v4,
   so we've added these compatibility styles to make sure everything still
   looks the same as it did with Tailwind CSS v3.
@@ -28,24 +103,24 @@
     height: 100%;
     margin: 0;
     padding: 0;
-    /* 升级：现代渐变背景 */
-    background: linear-gradient(135deg, #f8fafc 0%, #f1f5f9 50%, #e2e8f0 100%);
-    /* 添加细微噪点纹理 */
-    background-image: 
-      radial-gradient(circle at 1px 1px, rgba(255,255,255,0.4) 1px, transparent 0);
-    background-size: 20px 20px;
+    /* 浅色清爽背景：薄荷 + 天空蓝的柔和光晕，底色近白 */
+    background:
+      radial-gradient(1100px 520px at 8% -10%, rgba(45, 212, 191, 0.20), transparent 60%),
+      radial-gradient(900px 480px at 100% 0%, rgba(56, 189, 248, 0.18), transparent 55%),
+      radial-gradient(800px 600px at 50% 115%, rgba(167, 243, 208, 0.22), transparent 60%),
+      linear-gradient(160deg, #f7fdfb 0%, #f2f9f7 55%, #edf6f8 100%);
+    background-attachment: fixed;
   }
 
-  /* 暗黑模式下的高级背景 */
+  /* 暗黑模式背景：深青灰，与浅色主题同色系 */
   html.dark,
   html.dark body,
   html.dark #app {
-    /* 升级：深色模式渐变背景 */
-    background: linear-gradient(135deg, #0f172a 0%, #1e293b 50%, #334155 100%);
-    /* 暗色模式噪点纹理 */
-    background-image: 
-      radial-gradient(circle at 1px 1px, rgba(255,255,255,0.1) 1px, transparent 0);
-    background-size: 20px 20px;
+    background:
+      radial-gradient(1100px 520px at 8% -10%, rgba(20, 184, 166, 0.16), transparent 60%),
+      radial-gradient(900px 480px at 100% 0%, rgba(14, 165, 233, 0.14), transparent 55%),
+      linear-gradient(160deg, #0b1220 0%, #0f1b26 55%, #0c1a1f 100%);
+    background-attachment: fixed;
   }
 }
 
@@ -81,11 +156,11 @@ body {
   background-color: transparent;
 }
 ::-webkit-scrollbar-thumb {
-  background-color: #4f46e5; /* 靛蓝色 */
+  background-color: #0d9488; /* 靛蓝色 */
   border-radius: 3px;
 }
 ::-webkit-scrollbar-thumb:hover {
-  background-color: #4338ca; /* 深一点的靛蓝色 */
+  background-color: #0f766e; /* 深一点的靛蓝色 */
 }
 
 /* 为所有按钮增加一个更柔和的点击动效 */
@@ -102,16 +177,15 @@ button:active {
 
 /* 🆕 升级：现代卡片阴影系统 */
 .card-shadow {
-  box-shadow: 
-    0 1px 3px 0 rgba(0, 0, 0, 0.1),
-    0 1px 2px 0 rgba(0, 0, 0, 0.06);
+  box-shadow:
+    0 1px 2px 0 rgba(15, 60, 55, 0.05),
+    0 8px 24px -12px rgba(15, 60, 55, 0.14);
 }
 
 .card-shadow-hover {
-  box-shadow: 
-    0 4px 6px -1px rgba(0, 0, 0, 0.1),
-    0 2px 4px -1px rgba(0, 0, 0, 0.06),
-    0 0 20px rgba(79, 70, 229, 0.1); /* 微妙的品牌色光晕 */
+  box-shadow:
+    0 2px 4px -1px rgba(15, 60, 55, 0.06),
+    0 16px 36px -16px rgba(13, 148, 136, 0.28);
 }
 
 .dark .card-shadow {
@@ -124,7 +198,7 @@ button:active {
   box-shadow: 
     0 4px 6px -1px rgba(0, 0, 0, 0.3),
     0 2px 4px -1px rgba(0, 0, 0, 0.2),
-    0 0 20px rgba(99, 102, 241, 0.2); /* 暗色模式下的光晕 */
+    0 0 20px rgba(20, 184, 166, 0.2); /* 暗色模式下的光晕 */
 }
 
 /* 🆕 流体动画系统 */
@@ -222,9 +296,9 @@ button:active {
 
 /* 焦点可见性增强 */
 .focus-enhanced:focus-visible {
-  outline: 2px solid #6366f1;
+  outline: 2px solid #14b8a6;
   outline-offset: 2px;
-  box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.1);
+  box-shadow: 0 0 0 4px rgba(20, 184, 166, 0.1);
 }
 
 /* 平滑滚动 */
@@ -234,12 +308,12 @@ html {
 
 /* 优化选择文本的体验 */
 ::selection {
-  background-color: rgba(99, 102, 241, 0.2);
+  background-color: rgba(20, 184, 166, 0.2);
   color: inherit;
 }
 
 .dark ::selection {
-  background-color: rgba(129, 140, 248, 0.3);
+  background-color: rgba(45, 212, 191, 0.3);
 }
 
 /* 输入框增强效果 */
@@ -250,7 +324,7 @@ html {
 .input-enhanced:focus {
   transform: scale(1.01);
   box-shadow: 
-    0 0 0 3px rgba(99, 102, 241, 0.1),
+    0 0 0 3px rgba(20, 184, 166, 0.1),
     0 4px 6px -1px rgba(0, 0, 0, 0.1);
 }
 
@@ -265,14 +339,14 @@ html {
 
 /* 渐变文字效果 */
 .gradient-text {
-  background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+  background: linear-gradient(135deg, #0d9488 0%, #0284c7 100%);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   background-clip: text;
 }
 
 .dark .gradient-text {
-  background: linear-gradient(135deg, #818cf8 0%, #c084fc 100%);
+  background: linear-gradient(135deg, #5eead4 0%, #7dd3fc 100%);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   background-clip: text;
@@ -313,8 +387,8 @@ html {
 
 /* 脉冲呼吸动画 - 用于加载状态 */
 @keyframes pulse-glow {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(99, 102, 241, 0.4); }
-  50% { box-shadow: 0 0 20px 4px rgba(99, 102, 241, 0.2); }
+  0%, 100% { box-shadow: 0 0 0 0 rgba(20, 184, 166, 0.4); }
+  50% { box-shadow: 0 0 20px 4px rgba(20, 184, 166, 0.2); }
 }
 
 .pulse-glow {
@@ -355,8 +429,8 @@ html {
 }
 
 .drag-over {
-  border: 2px dashed rgba(99, 102, 241, 0.5);
-  background: rgba(99, 102, 241, 0.05);
+  border: 2px dashed rgba(20, 184, 166, 0.5);
+  background: rgba(20, 184, 166, 0.05);
 }
 
 /* 拖拽目标磁吸效果 */
@@ -366,7 +440,7 @@ html {
 
 .drag-target.active {
   transform: scale(1.02);
-  box-shadow: 0 0 0 3px rgba(99, 102, 241, 0.3);
+  box-shadow: 0 0 0 3px rgba(20, 184, 166, 0.3);
 }
 
 /* ============================================
@@ -425,7 +499,7 @@ html {
   position: absolute;
   inset: -2px;
   border-radius: inherit;
-  background: linear-gradient(135deg, rgba(99, 102, 241, 0.3), rgba(168, 85, 247, 0.3));
+  background: linear-gradient(135deg, rgba(20, 184, 166, 0.3), rgba(14, 165, 233, 0.3));
   opacity: 0;
   z-index: -1;
   transition: opacity 0.3s ease;
@@ -449,7 +523,7 @@ html {
   inset: -2px;
   border-radius: inherit;
   padding: 2px;
-  background: linear-gradient(135deg, #6366f1, #a855f7);
+  background: linear-gradient(135deg, #14b8a6, #0ea5e9);
   -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
   -webkit-mask-composite: xor;
@@ -502,14 +576,14 @@ html {
 
 .hover-glow:hover {
   box-shadow: 
-    0 0 20px rgba(99, 102, 241, 0.15),
-    0 0 40px rgba(99, 102, 241, 0.1);
+    0 0 20px rgba(20, 184, 166, 0.15),
+    0 0 40px rgba(20, 184, 166, 0.1);
 }
 
 .dark .hover-glow:hover {
   box-shadow: 
-    0 0 20px rgba(129, 140, 248, 0.2),
-    0 0 40px rgba(129, 140, 248, 0.15);
+    0 0 20px rgba(45, 212, 191, 0.2),
+    0 0 40px rgba(45, 212, 191, 0.15);
 }
 
 /* ============================================
@@ -558,8 +632,8 @@ html {
 }
 
 .mobile-nav-item.active {
-  color: #6366f1;
-  background: rgba(99, 102, 241, 0.1);
+  color: #14b8a6;
+  background: rgba(20, 184, 166, 0.1);
 }
 
 .mobile-nav-item svg {
@@ -635,7 +709,7 @@ html {
   }
   
   .desktop-fixed-sidebar::-webkit-scrollbar-thumb {
-    background: rgba(99, 102, 241, 0.3);
+    background: rgba(20, 184, 166, 0.3);
     border-radius: 2px;
   }
   
@@ -659,9 +733,9 @@ html {
 
 /* 键盘导航高亮 */
 .keyboard-nav:focus-visible {
-  outline: 2px solid #6366f1;
+  outline: 2px solid #14b8a6;
   outline-offset: 2px;
-  box-shadow: 0 0 0 4px rgba(99, 102, 241, 0.15);
+  box-shadow: 0 0 0 4px rgba(20, 184, 166, 0.15);
 }
 
 /* 快捷键提示样式 */
