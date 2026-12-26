@@ -37,6 +37,18 @@ const { clearDirty } = dataStore; // Don't destructure markDirty directly
 console.log('Dashboard: setup running');
 
 const saveState = ref('idle');
+// 侧边栏分类导航
+const NAV_ITEMS = [
+    { key: 'overview', label: '数据概览', desc: '流量与图表' },
+    { key: 'subscriptions', label: '机场订阅', desc: '订阅增删与刷新' },
+    { key: 'nodes', label: '手动节点', desc: '单节点管理' },
+    { key: 'profiles', label: '订阅组', desc: '组合与生成链接' },
+];
+const activeView = ref(localStorage.getItem('misubActiveView') || 'overview');
+const setActiveView = (key) => {
+    activeView.value = key;
+    localStorage.setItem('misubActiveView', key);
+};
 const trafficHistory = ref([]);
 const regionDistribution = ref(null);
 const lastUpdated = ref(null);
@@ -399,19 +411,38 @@ const handleSaveNode = () => {
   <div v-if="isLoading" class="w-full max-w-(--breakpoint-xl) mx-auto p-4 sm:p-6 lg:p-8">
     <SkeletonLoader type="dashboard" />
   </div>
-  <div v-else class="w-full max-w-(--breakpoint-xl) mx-auto p-4 sm:p-6 lg:p-8">
+  <div v-else class="mx-auto flex w-full max-w-(--breakpoint-xl) flex-col gap-4 p-4 sm:p-6 lg:flex-row lg:gap-8 lg:p-8">
+    <!-- 侧边栏分类导航 -->
+    <aside class="shrink-0 lg:w-52">
+      <nav class="flex gap-1.5 overflow-x-auto pb-1 lg:sticky lg:top-8 lg:flex-col lg:overflow-visible lg:rounded-3xl lg:bg-white/80 lg:p-2 lg:ring-1 lg:ring-black/5 lg:dark:bg-gray-900/70 lg:dark:ring-white/5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+        <button
+          v-for="item in NAV_ITEMS"
+          :key="item.key"
+          class="shrink-0 rounded-full px-4 py-2 text-left transition-colors lg:rounded-2xl lg:px-4 lg:py-3"
+          :class="activeView === item.key
+            ? 'bg-teal-600 text-white lg:bg-teal-50 lg:text-teal-700 lg:dark:bg-teal-500/15 lg:dark:text-teal-300'
+            : 'bg-white/80 text-gray-600 ring-1 ring-black/5 hover:bg-white dark:bg-gray-900/70 dark:text-gray-300 dark:ring-white/5 lg:bg-transparent lg:ring-0 lg:hover:bg-gray-50 lg:dark:hover:bg-white/5'"
+          @click="setActiveView(item.key)"
+        >
+          <span class="block text-sm font-medium">{{ item.label }}</span>
+          <span class="mt-0.5 hidden text-xs lg:block" :class="activeView === item.key ? 'text-teal-500 dark:text-teal-400' : 'text-gray-400'">{{ item.desc }}</span>
+        </button>
+        <button
+          class="shrink-0 rounded-full px-4 py-2 text-left text-sm font-medium text-teal-700 ring-1 ring-teal-600/30 transition-colors hover:bg-teal-50 dark:text-teal-300 lg:mt-2 lg:rounded-2xl lg:px-4 lg:py-3 lg:ring-0 lg:hover:bg-teal-50 lg:dark:hover:bg-teal-500/10"
+          @click="showBulkImportModal = true"
+        >批量导入</button>
+      </nav>
+    </aside>
+
+    <div class="min-w-0 flex-1">
     <!-- Header -->
-    <div class="flex justify-between items-center mb-8">
-      <div class="flex items-center gap-4">
-        <h1 class="text-2xl font-bold text-gray-800 dark:text-white">仪表盘</h1>
-      </div>
-      <div class="flex items-center gap-2">
-        <button @click="showBulkImportModal = true" class="text-sm font-semibold px-4 py-2 rounded-lg text-indigo-600 dark:text-indigo-400 border-2 border-indigo-500/50 hover:bg-indigo-500/10 transition-colors">批量导入</button>
-      </div>
+    <div class="mb-6 flex items-center justify-between">
+      <h1 class="text-2xl font-bold text-gray-800 dark:text-white">{{ NAV_ITEMS.find(i => i.key === activeView)?.label }}</h1>
     </div>
 
     <!-- 数据总览：总流量 / 关键数字 / 图表 -->
     <Overview
+      v-show="activeView === 'overview'"
       :subscriptions="subscriptions"
       :manual-node-count="manualNodes.length"
       :profile-count="profiles.length"
@@ -447,10 +478,8 @@ const handleSaveNode = () => {
       </div>
     </Transition>
 
-    <!-- Main Grid -->
-    <div class="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 md:gap-8 items-start">
-      <div class="lg:col-span-2 md:col-span-2 space-y-12">
-        <!-- Subscription Panel -->
+    <!-- 机场订阅 -->
+    <div v-show="activeView === 'subscriptions'">
         <SubscriptionPanel
           :subscriptions="subscriptions"
           :paginated-subscriptions="paginatedSubscriptions"
@@ -472,7 +501,10 @@ const handleSaveNode = () => {
           @reorder="reorderSubscriptions"
         />
 
-        <!-- Manual Node Panel -->
+    </div>
+
+    <!-- 手动节点 -->
+    <div v-show="activeView === 'nodes'">
         <ManualNodePanel
           :manual-nodes="manualNodes"
           :paginated-manual-nodes="paginatedManualNodes"
@@ -495,11 +527,10 @@ const handleSaveNode = () => {
           @delete-all="showDeleteNodesModal = true"
           @reorder="reorderManualNodes"
         />
-      </div>
-      
-      <!-- Right Column -->
-      <div class="lg:col-span-1 space-y-8">
-        <RightPanel :config="config" :profiles="profiles" />
+    </div>
+
+    <!-- 订阅组与生成链接 -->
+    <div v-show="activeView === 'profiles'" class="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
         <ProfilePanel 
           :profiles="profiles"
           @add="handleAddProfile"
@@ -511,7 +542,8 @@ const handleSaveNode = () => {
           @preview="handlePreviewProfile"
           @reorder="handleProfileReorder"
         />
-      </div>
+        <RightPanel :config="config" :profiles="profiles" />
+    </div>
     </div>
   </div>
 

@@ -110,6 +110,10 @@ const statusLine = computed(() => {
   if (expiringSoon) alerts.push({ text: `${expiringSoon} 个订阅 7 天内到期`, level: 'warn' });
   if (highUsage) alerts.push({ text: `${highUsage} 个订阅流量已用超 80%`, level: 'warn' });
   if (disabled) alerts.push({ text: `${disabled} 个订阅已禁用`, level: 'muted' });
+  const latestDaily = dailySeries.value[dailySeries.value.length - 1];
+  if (latestDaily && anomalyDates.value.has(latestDaily.date)) {
+    alerts.push({ text: `最近一天用量异常偏高（${formatBytes(latestDaily.bytes)}）`, level: 'warn' });
+  }
   return {
     ok: alerts.length === 0,
     text: alerts.length
@@ -146,6 +150,7 @@ const trend = computed(() => {
       ...d,
       label: d.date.slice(5).replace('-', '/'),
       height: Math.max(4, (d.bytes / max) * 100),
+      anomaly: anomalyDates.value.has(d.date),
     })),
     avgDaily,
     estDays,
@@ -190,6 +195,85 @@ const activeRanking = computed(() =>
   dailyRankings.value.find((d) => d.date === selectedRankDate.value) || dailyRankings.value[0] || null
 );
 
+// 每日总用量序列（异常检测与热力图共用）
+const dailySeries = computed(() => {
+  const points = [...props.history].sort((a, b) => a.date.localeCompare(b.date));
+  const daily = [];
+  for (let i = 1; i < points.length; i++) {
+    const diff = points[i].totalUsed - points[i - 1].totalUsed;
+    const gapDays = Math.max(1, Math.round((new Date(points[i].date) - new Date(points[i - 1].date)) / 86400000));
+    if (diff >= 0) daily.push({ date: points[i].date, bytes: diff / gapDays });
+  }
+  return daily;
+});
+
+// 用量异常：单日超过日均 3 倍（至少攒够 4 天才判断）
+const anomalyDates = computed(() => {
+  const daily = dailySeries.value;
+  if (daily.length < 4) return new Set();
+  const avg = daily.reduce((a, d) => a + d.bytes, 0) / daily.length;
+  if (avg <= 0) return new Set();
+  return new Set(daily.filter((d) => d.bytes > avg * 3).map((d) => d.date));
+});
+
+// 流量日历热力图：近 13 周，一格一天
+const heatmap = computed(() => {
+  const byDate = new Map(dailySeries.value.map((d) => [d.date, d.bytes]));
+  const max = Math.max(...dailySeries.value.map((d) => d.bytes), 1);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  // 从 12 周前的周一开始，共 13 列
+  const start = new Date(today);
+  start.setDate(start.getDate() - ((start.getDay() + 6) % 7) - 12 * 7);
+  const weeks = [];
+  for (let w = 0; w < 13; w++) {
+    const week = [];
+    for (let d = 0; d < 7; d++) {
+      const date = new Date(start);
+      date.setDate(start.getDate() + w * 7 + d);
+      const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+      const bytes = byDate.get(key);
+      const future = date > today;
+      let level = -1; // -1 无数据
+      if (bytes !== undefined) {
+        const ratio = bytes / max;
+        level = bytes === 0 ? 0 : ratio <= 0.25 ? 1 : ratio <= 0.5 ? 2 : ratio <= 0.75 ? 3 : 4;
+      }
+      week.push({ key, label: key.slice(5).replace('-', '/'), bytes, level, future, anomaly: anomalyDates.value.has(key) });
+    }
+    weeks.push(week);
+  }
+  const weekTotal = dailySeries.value.slice(-7).reduce((a, d) => a + d.bytes, 0);
+  return { weeks, weekTotal };
+});
+
+// 每个订阅的流量耗尽预测（近 7 天日均）
+const forecasts = computed(() => {
+  const points = [...props.history].filter((h) => h.subs).sort((a, b) => a.date.localeCompare(b.date));
+  if (points.length < 2) return [];
+  const last = points[points.length - 1];
+  const cutoff = new Date(last.date).getTime() - 7 * 86400000;
+  const first = points.find((h) => new Date(h.date).getTime() >= cutoff) || points[0];
+  const spanDays = Math.max(1, Math.round((new Date(last.date) - new Date(first.date)) / 86400000));
+  if (first.date === last.date) return [];
+  const rows = [];
+  for (const sub of enabledSubs.value) {
+    const cur = last.subs?.[sub.id];
+    const prev = first.subs?.[sub.id];
+    const info = sub.userInfo;
+    if (!cur || !prev || !info?.total) continue;
+    const usedDiff = cur.used - prev.used;
+    const remaining = Math.max(0, info.total - ((info.upload || 0) + (info.download || 0)));
+    const avgDaily = usedDiff > 0 ? usedDiff / spanDays : 0;
+    const estDays = avgDaily > 0 ? Math.floor(remaining / avgDaily) : null;
+    const estDate = estDays !== null
+      ? new Date(Date.now() + estDays * 86400000).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })
+      : null;
+    rows.push({ id: sub.id, name: sub.name || '未命名订阅', remaining, avgDaily, estDays, estDate });
+  }
+  return rows.sort((a, b) => (a.estDays ?? Infinity) - (b.estDays ?? Infinity));
+});
+
 const regionRows = computed(() => {
   const data = props.regionDistribution;
   if (!data?.regions?.length) return [];
@@ -216,6 +300,10 @@ const sectionSummaries = computed(() => ({
     : `已记录 ${trend.value.recordedDays} 天`,
   ranking: dailyRankings.value.length
     ? `${dailyRankings.value[0].rows[0].name} ${formatBytes(dailyRankings.value[0].rows[0].bytes)}`
+    : '数据记录中',
+  heatmap: heatmap.value.weekTotal > 0 ? `近7天 ${formatBytes(heatmap.value.weekTotal)}` : '数据记录中',
+  forecast: forecasts.value.length && forecasts.value[0].estDays !== null
+    ? `${forecasts.value[0].name} 约 ${forecasts.value[0].estDays} 天后耗尽`
     : '数据记录中',
   region: regionRows.value.length
     ? `${regionRows.value[0].name}最多 · 共 ${props.regionDistribution.totalNodes} 个`
@@ -391,7 +479,7 @@ const donut = computed(() => {
           <div v-for="bar in trend.bars" :key="bar.date" class="group flex h-full min-w-0 flex-1 flex-col items-center gap-1.5">
             <span class="text-[10px] tabular-nums text-gray-400">{{ formatBytes(bar.bytes) }}</span>
             <div class="flex w-full flex-1 items-end">
-              <div class="w-full rounded-t-md bg-emerald-400/80 transition-all duration-500 dark:bg-emerald-500/60" :style="{ height: bar.height + '%' }" :title="`${bar.date}：${formatBytes(bar.bytes)}`"></div>
+              <div class="w-full rounded-t-md transition-all duration-500" :class="bar.anomaly ? 'bg-amber-500' : 'bg-emerald-400/80 dark:bg-emerald-500/60'" :style="{ height: bar.height + '%' }" :title="`${bar.date}：${formatBytes(bar.bytes)}${bar.anomaly ? '（异常偏高）' : ''}`"></div>
             </div>
             <span class="text-[10px] tabular-nums text-gray-400">{{ bar.label }}</span>
           </div>
@@ -444,6 +532,70 @@ const donut = computed(() => {
             </div>
           </template>
           <p v-else class="text-sm leading-relaxed text-gray-400">排行数据记录中，攒够两天快照后这里会按天显示各订阅用了多少流量。</p>
+        </div>
+      </div>
+      <div>
+        <button class="flex w-full items-center gap-3 px-5 py-4 text-left sm:px-6" @click="toggleSection('heatmap')">
+          <span class="text-sm font-medium text-gray-700 dark:text-gray-200">流量日历</span>
+          <span class="ml-auto truncate text-xs tabular-nums text-gray-400">{{ sectionSummaries.heatmap }}</span>
+          <svg class="h-4 w-4 shrink-0 text-gray-300 transition-transform duration-300 dark:text-gray-600" :class="{ 'rotate-180': openSections.heatmap }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
+        </button>
+        <div v-show="openSections.heatmap" class="px-5 pb-5 sm:px-6">
+          <div class="flex gap-1 overflow-x-auto pb-1">
+            <div v-for="(week, wi) in heatmap.weeks" :key="wi" class="flex shrink-0 flex-col gap-1">
+              <div
+                v-for="cell in week"
+                :key="cell.key"
+                class="h-3.5 w-3.5 rounded-[4px]"
+                :class="[
+                  cell.future ? 'bg-transparent' :
+                  cell.level === -1 ? 'bg-gray-100 dark:bg-gray-800/60' :
+                  cell.level === 0 ? 'bg-gray-200 dark:bg-gray-700' :
+                  cell.level === 1 ? 'bg-emerald-200 dark:bg-emerald-500/30' :
+                  cell.level === 2 ? 'bg-emerald-300 dark:bg-emerald-500/50' :
+                  cell.level === 3 ? 'bg-emerald-400 dark:bg-emerald-500/70' : 'bg-emerald-600',
+                  cell.anomaly ? 'ring-2 ring-amber-500 ring-offset-1 dark:ring-offset-gray-900' : ''
+                ]"
+                :title="cell.bytes !== undefined ? `${cell.label}：${formatBytes(cell.bytes)}${cell.anomaly ? '（异常偏高）' : ''}` : `${cell.label}：无数据`"
+              ></div>
+            </div>
+          </div>
+          <div class="mt-3 flex items-center gap-1.5 text-[11px] text-gray-400">
+            <span>少</span>
+            <span class="h-3 w-3 rounded-[3px] bg-gray-200 dark:bg-gray-700"></span>
+            <span class="h-3 w-3 rounded-[3px] bg-emerald-200 dark:bg-emerald-500/30"></span>
+            <span class="h-3 w-3 rounded-[3px] bg-emerald-300 dark:bg-emerald-500/50"></span>
+            <span class="h-3 w-3 rounded-[3px] bg-emerald-400 dark:bg-emerald-500/70"></span>
+            <span class="h-3 w-3 rounded-[3px] bg-emerald-600"></span>
+            <span>多</span>
+            <span class="ml-3 flex items-center gap-1.5"><span class="h-3 w-3 rounded-[3px] bg-emerald-300 ring-2 ring-amber-500"></span>异常偏高</span>
+            <span class="ml-auto">近 13 周</span>
+          </div>
+        </div>
+      </div>
+      <div>
+        <button class="flex w-full items-center gap-3 px-5 py-4 text-left sm:px-6" @click="toggleSection('forecast')">
+          <span class="text-sm font-medium text-gray-700 dark:text-gray-200">流量耗尽预测</span>
+          <span class="ml-auto truncate text-xs tabular-nums text-gray-400">{{ sectionSummaries.forecast }}</span>
+          <svg class="h-4 w-4 shrink-0 text-gray-300 transition-transform duration-300 dark:text-gray-600" :class="{ 'rotate-180': openSections.forecast }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
+        </button>
+        <div v-show="openSections.forecast" class="px-5 pb-5 sm:px-6">
+          <div v-if="forecasts.length" class="space-y-1">
+            <div
+              v-for="row in forecasts"
+              :key="row.id"
+              class="flex items-baseline gap-3 rounded-2xl px-3 py-2.5"
+              :class="row.estDays !== null && row.estDays <= 7 ? 'bg-amber-50/80 dark:bg-amber-500/10' : ''"
+            >
+              <span class="min-w-0 flex-1 truncate text-sm text-gray-700 dark:text-gray-200" :title="row.name">{{ row.name }}</span>
+              <span class="hidden shrink-0 text-xs tabular-nums text-gray-400 sm:block">剩余 {{ formatBytes(row.remaining) }} · 日均 {{ formatBytes(row.avgDaily) }}</span>
+              <span
+                class="shrink-0 text-sm tabular-nums"
+                :class="row.estDays === null ? 'text-gray-400' : row.estDays <= 3 ? 'font-medium text-red-500' : row.estDays <= 7 ? 'font-medium text-amber-600 dark:text-amber-400' : 'text-gray-700 dark:text-gray-200'"
+              >{{ row.estDays === null ? '近期无用量' : `约 ${row.estDays} 天后耗尽 · ${row.estDate}` }}</span>
+            </div>
+          </div>
+          <p v-else class="text-sm leading-relaxed text-gray-400">预测数据记录中，攒够两天快照后这里会按各订阅日均用量估算耗尽日期。</p>
         </div>
       </div>
       <div>
