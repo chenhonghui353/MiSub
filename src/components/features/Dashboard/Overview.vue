@@ -207,13 +207,14 @@ const dailySeries = computed(() => {
   return daily;
 });
 
-// 用量异常：单日超过日均 3 倍（至少攒够 4 天才判断）
+// 用量异常：单日超过中位日用量 3 倍（至少攒够 4 天才判断）
 const anomalyDates = computed(() => {
   const daily = dailySeries.value;
   if (daily.length < 4) return new Set();
-  const avg = daily.reduce((a, d) => a + d.bytes, 0) / daily.length;
-  if (avg <= 0) return new Set();
-  return new Set(daily.filter((d) => d.bytes > avg * 3).map((d) => d.date));
+  const sorted = [...daily].sort((a, b) => a.bytes - b.bytes);
+  const median = sorted[Math.floor(sorted.length / 2)].bytes;
+  if (median <= 0) return new Set();
+  return new Set(daily.filter((d) => d.bytes > median * 3).map((d) => d.date));
 });
 
 // 流量日历热力图：近 13 周，一格一天
