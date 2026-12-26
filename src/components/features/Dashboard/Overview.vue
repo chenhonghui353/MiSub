@@ -409,26 +409,37 @@ const donut = computed(() => {
         </button>
         <div v-show="openSections.ranking" class="px-5 pb-5 sm:px-6">
           <template v-if="activeRanking">
-            <div class="flex flex-wrap items-center gap-1.5">
+            <div class="flex items-center gap-1.5 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
               <button
                 v-for="day in dailyRankings"
                 :key="day.date"
-                class="rounded-full px-3 py-1 text-xs tabular-nums transition-colors"
+                class="shrink-0 rounded-full px-3 py-1 text-xs tabular-nums transition-colors"
                 :class="day.date === activeRanking.date ? 'bg-teal-600 text-white' : 'bg-gray-100 text-gray-500 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-400'"
                 @click="selectedRankDate = day.date"
               >{{ day.label }}</button>
-              <span class="ml-auto text-xs tabular-nums text-gray-400">
-                当日共 {{ formatBytes(activeRanking.total) }}<span v-if="activeRanking.gapDays > 1">（隔 {{ activeRanking.gapDays }} 天，取日均）</span>
-              </span>
             </div>
-            <div class="mt-4 space-y-3">
-              <div v-for="row in activeRanking.rows" :key="row.id" class="flex items-center gap-3 text-sm">
-                <span class="w-5 shrink-0 text-center tabular-nums" :class="row.rank === 1 ? 'font-semibold text-teal-600 dark:text-teal-400' : 'text-gray-400'">{{ row.rank }}</span>
-                <span class="w-28 shrink-0 truncate text-gray-700 dark:text-gray-200" :title="row.name">{{ row.name }}</span>
-                <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
+            <p class="mt-2 text-xs tabular-nums text-gray-400">
+              当日共用 {{ formatBytes(activeRanking.total) }}<span v-if="activeRanking.gapDays > 1"> · 隔 {{ activeRanking.gapDays }} 天，取日均</span>
+            </p>
+            <div class="mt-3 space-y-1">
+              <div
+                v-for="row in activeRanking.rows"
+                :key="row.id"
+                class="rounded-2xl px-3 py-2.5"
+                :class="row.rank === 1 ? 'bg-teal-50/80 dark:bg-teal-500/10' : ''"
+              >
+                <div class="flex items-baseline gap-2.5">
+                  <span
+                    class="flex h-5 w-5 shrink-0 translate-y-0.5 items-center justify-center rounded-full text-[11px] tabular-nums"
+                    :class="row.rank === 1 ? 'bg-teal-600 font-semibold text-white' : 'bg-gray-100 text-gray-400 dark:bg-gray-800'"
+                  >{{ row.rank }}</span>
+                  <span class="min-w-0 flex-1 truncate text-sm text-gray-700 dark:text-gray-200" :title="row.name">{{ row.name }}</span>
+                  <span class="shrink-0 tabular-nums text-gray-900 dark:text-white" :class="row.rank === 1 ? 'text-base font-medium' : 'text-sm'">{{ formatBytes(row.bytes) }}</span>
+                  <span class="w-10 shrink-0 text-right text-xs tabular-nums text-gray-400">{{ row.share }}%</span>
+                </div>
+                <div class="ml-[30px] mt-2 h-1.5 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
                   <div class="h-full rounded-full transition-all duration-500" :class="row.rank === 1 ? 'bg-teal-500' : 'bg-emerald-400/70'" :style="{ width: row.width + '%' }"></div>
                 </div>
-                <span class="w-24 shrink-0 text-right tabular-nums text-gray-500 dark:text-gray-400">{{ formatBytes(row.bytes) }} · {{ row.share }}%</span>
               </div>
             </div>
           </template>
