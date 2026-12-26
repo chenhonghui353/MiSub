@@ -188,11 +188,46 @@ const dailyRankings = computed(() => {
       })),
     });
   }
-  return days.slice(-7).reverse(); // 最新在前
+  return days.reverse(); // 最新在前，保留全部供周/月榜汇总
 });
 const selectedRankDate = ref(null);
+const rankMode = ref('day'); // day | week | month
+const periodRanking = computed(() => {
+  if (rankMode.value === 'day' || !dailyRankings.value.length) return null;
+  const span = rankMode.value === 'week' ? 7 : 30;
+  const latest = new Date(dailyRankings.value[0].date).getTime();
+  const byId = new Map();
+  for (const day of dailyRankings.value) {
+    if (latest - new Date(day.date).getTime() >= span * 86400000) continue;
+    for (const row of day.rows) {
+      const bytes = row.bytes * day.gapDays; // 还原周期内实际用量
+      const cur = byId.get(row.id) || { id: row.id, name: row.name, bytes: 0 };
+      cur.bytes += bytes;
+      cur.name = row.name;
+      byId.set(row.id, cur);
+    }
+  }
+  const rows = [...byId.values()].sort((a, b) => b.bytes - a.bytes);
+  if (!rows.length) return null;
+  const total = rows.reduce((a, r) => a + r.bytes, 0);
+  const max = rows[0].bytes;
+  return {
+    date: rankMode.value,
+    label: rankMode.value === 'week' ? '近 7 天' : '近 30 天',
+    gapDays: 1,
+    total,
+    rows: rows.map((r, idx) => ({
+      ...r,
+      rank: idx + 1,
+      width: Math.max(3, (r.bytes / max) * 100),
+      share: total ? Math.round((r.bytes / total) * 100) : 0,
+    })),
+  };
+});
 const activeRanking = computed(() =>
-  dailyRankings.value.find((d) => d.date === selectedRankDate.value) || dailyRankings.value[0] || null
+  rankMode.value === 'day'
+    ? dailyRankings.value.find((d) => d.date === selectedRankDate.value) || dailyRankings.value[0] || null
+    : periodRanking.value
 );
 
 // 每日总用量序列（异常检测与热力图共用）
@@ -492,15 +527,24 @@ const donut = computed(() => {
       </div>
       <div>
         <button class="flex w-full items-center gap-3 px-5 py-4 text-left sm:px-6" @click="toggleSection('ranking')">
-          <span class="text-sm font-medium text-gray-700 dark:text-gray-200">每日订阅流量排行</span>
+          <span class="text-sm font-medium text-gray-700 dark:text-gray-200">订阅流量排行</span>
           <span class="ml-auto truncate text-xs tabular-nums text-gray-400">{{ sectionSummaries.ranking }}</span>
           <svg class="h-4 w-4 shrink-0 text-gray-300 transition-transform duration-300 dark:text-gray-600" :class="{ 'rotate-180': openSections.ranking }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
         </button>
         <div v-show="openSections.ranking" class="px-5 pb-5 sm:px-6">
           <template v-if="activeRanking">
-            <div class="flex items-center gap-1.5 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            <div class="mb-3 inline-flex rounded-full bg-gray-100 p-0.5 dark:bg-gray-800">
               <button
-                v-for="day in dailyRankings"
+                v-for="mode in [{ key: 'day', label: '日榜' }, { key: 'week', label: '周榜' }, { key: 'month', label: '月榜' }]"
+                :key="mode.key"
+                class="rounded-full px-3.5 py-1 text-xs transition-colors"
+                :class="rankMode === mode.key ? 'bg-white font-medium text-gray-800 shadow-sm dark:bg-gray-700 dark:text-white' : 'text-gray-500 dark:text-gray-400'"
+                @click="rankMode = mode.key"
+              >{{ mode.label }}</button>
+            </div>
+            <div v-if="rankMode === 'day'" class="flex items-center gap-1.5 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+              <button
+                v-for="day in dailyRankings.slice(0, 7)"
                 :key="day.date"
                 class="shrink-0 rounded-full px-3 py-1 text-xs tabular-nums transition-colors"
                 :class="day.date === activeRanking.date ? 'bg-teal-600 text-white' : 'bg-gray-100 text-gray-500 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-400'"
@@ -508,7 +552,7 @@ const donut = computed(() => {
               >{{ day.label }}</button>
             </div>
             <p class="mt-2 text-xs tabular-nums text-gray-400">
-              当日共用 {{ formatBytes(activeRanking.total) }}<span v-if="activeRanking.gapDays > 1"> · 隔 {{ activeRanking.gapDays }} 天，取日均</span>
+              {{ rankMode === 'day' ? '当日共用' : activeRanking.label + '共用' }} {{ formatBytes(activeRanking.total) }}<span v-if="activeRanking.gapDays > 1"> · 隔 {{ activeRanking.gapDays }} 天，取日均</span>
             </p>
             <div class="mt-3 space-y-1">
               <div

@@ -83,6 +83,12 @@ if ('serviceWorker' in navigator) {
   });
 }
 
+// 主题色（本地保存，启动即应用避免闪色）
+try {
+  const savedThemeColor = localStorage.getItem('misubThemeColor');
+  if (savedThemeColor) document.documentElement.dataset.themeColor = savedThemeColor;
+} catch {}
+
 const pinia = createPinia()
 const app = createApp(App)
 

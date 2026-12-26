@@ -45,6 +45,24 @@ const NAV_ITEMS = [
     { key: 'profiles', label: '订阅组', desc: '组合与生成链接' },
 ];
 const activeView = ref(localStorage.getItem('misubActiveView') || 'overview');
+const THEME_COLORS = [
+    { key: 'mint', label: '薄荷青', dot: '#14b8a6' },
+    { key: 'sakura', label: '樱花粉', dot: '#f43f5e' },
+    { key: 'mist', label: '雾蓝', dot: '#0ea5e9' },
+    { key: 'tea', label: '奶茶棕', dot: '#d97706' },
+    { key: 'grape', label: '深空紫', dot: '#8b5cf6' },
+];
+const themeColor = ref(localStorage.getItem('misubThemeColor') || 'mint');
+const setThemeColor = (key) => {
+    themeColor.value = key;
+    if (key === 'mint') {
+        delete document.documentElement.dataset.themeColor;
+        localStorage.removeItem('misubThemeColor');
+    } else {
+        document.documentElement.dataset.themeColor = key;
+        localStorage.setItem('misubThemeColor', key);
+    }
+};
 const setActiveView = (key) => {
     activeView.value = key;
     localStorage.setItem('misubActiveView', key);
@@ -431,6 +449,18 @@ const handleSaveNode = () => {
           class="shrink-0 rounded-full px-4 py-2 text-left text-sm font-medium text-teal-700 ring-1 ring-teal-600/30 transition-colors hover:bg-teal-50 dark:text-teal-300 lg:mt-2 lg:rounded-2xl lg:px-4 lg:py-3 lg:ring-0 lg:hover:bg-teal-50 lg:dark:hover:bg-teal-500/10"
           @click="showBulkImportModal = true"
         >批量导入</button>
+        <div class="flex shrink-0 items-center gap-2 px-2 lg:mt-3 lg:border-t lg:border-gray-100 lg:px-3 lg:pt-3 lg:dark:border-white/5">
+          <span class="hidden text-xs text-gray-400 lg:block">主题色</span>
+          <button
+            v-for="color in THEME_COLORS"
+            :key="color.key"
+            class="h-5 w-5 shrink-0 rounded-full transition-transform hover:scale-110"
+            :class="themeColor === color.key ? 'ring-2 ring-gray-400 ring-offset-2 dark:ring-offset-gray-900' : ''"
+            :style="{ backgroundColor: color.dot }"
+            :title="color.label"
+            @click="setThemeColor(color.key)"
+          ></button>
+        </div>
       </nav>
     </aside>
 
