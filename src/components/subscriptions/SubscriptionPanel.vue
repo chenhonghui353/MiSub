@@ -26,6 +26,14 @@ const draggableSubscriptions = computed({
 const subsMoreMenuRef = ref(null);
 const showSubsMoreMenu = ref(false);
 
+// 卡片紧凑模式（记 localStorage）
+const compactCards = ref(localStorage.getItem('subsCardDensity') === 'compact');
+const toggleCompactCards = () => {
+  compactCards.value = !compactCards.value;
+  localStorage.setItem('subsCardDensity', compactCards.value ? 'compact' : 'comfortable');
+  showSubsMoreMenu.value = false;
+};
+
 const handleDelete = (id) => emit('delete', id);
 const handleEdit = (id) => emit('edit', id);
 const handleUpdate = (id) => emit('updateNodeCount', id);
@@ -96,9 +104,13 @@ onUnmounted(() => {
             <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-gray-600 dark:text-gray-300" viewBox="0 0 20 20" fill="currentColor"><path d="M6 10a2 2 0 11-4 0 2 2 0 014 0zM12 10a2 2 0 11-4 0 2 2 0 014 0zM16 12a2 2 0 100-4 2 2 0 000 4z" /></svg>
           </button>
           <Transition name="slide-fade-sm">
-            <div v-if="showSubsMoreMenu" class="absolute right-0 mt-2 w-36 bg-white/80 dark:bg-gray-800/80 backdrop-blur-sm rounded-xl shadow-lg dark:shadow-2xl z-50 ring-1 ring-black/5">
+            <div v-if="showSubsMoreMenu" class="absolute right-0 mt-2 w-40 bg-white/80 dark:bg-gray-800/80 backdrop-blur-sm rounded-xl shadow-lg dark:shadow-2xl z-50 ring-1 ring-black/5">
               <button @click="handleRefreshAll" class="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700">
                 全部刷新
+              </button>
+              <button @click="toggleCompactCards" class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700">
+                <span>紧凑模式</span>
+                <span v-if="compactCards" class="text-emerald-500">✓</span>
               </button>
               <button @click="handleToggleSort" class="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700">
                 {{ isSorting ? '完成排序' : '手动排序' }}
@@ -114,7 +126,8 @@ onUnmounted(() => {
       <draggable 
         v-if="isSorting" 
         tag="div" 
-        class="grid grid-cols-1 md:grid-cols-2 gap-5" 
+        class="grid grid-cols-1 md:grid-cols-2"
+        :class="compactCards ? 'lg:grid-cols-3 gap-3' : 'gap-5'"
         v-model="draggableSubscriptions" 
         item-key="id"
         animation="300" 
@@ -125,6 +138,7 @@ onUnmounted(() => {
                   :misub="subscription"
                   :history="history"
                   :region-info="regionDistribution?.bySubscription?.[subscription.id] || null"
+                  :compact="compactCards"
                   @delete="handleDelete(subscription.id)"
                   @change="handleSortEnd"
                   @update="handleUpdate(subscription.id)"
@@ -133,7 +147,7 @@ onUnmounted(() => {
           </div>
         </template>
       </draggable>
-      <div v-else class="grid grid-cols-1 md:grid-cols-2 gap-5">
+      <div v-else class="grid grid-cols-1 md:grid-cols-2" :class="compactCards ? 'lg:grid-cols-3 gap-3' : 'gap-5'">
           <div 
               v-for="(subscription, index) in paginatedSubscriptions"
               :key="subscription.id"
@@ -144,6 +158,7 @@ onUnmounted(() => {
                   :misub="subscription"
                   :history="history"
                   :region-info="regionDistribution?.bySubscription?.[subscription.id] || null"
+                  :compact="compactCards"
                   @delete="handleDelete(subscription.id)"
                   @change="handleSortEnd"
                   @update="handleUpdate(subscription.id)"

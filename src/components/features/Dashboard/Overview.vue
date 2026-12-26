@@ -262,6 +262,50 @@ const anomalyDates = computed(() => {
   return new Set(daily.filter((d) => d.bytes > median * 3).map((d) => d.date));
 });
 
+// 用量环比：日（最近一天 vs 前一天）/ 周（近7天 vs 前7天）/ 月（近30天 vs 前30天）
+// 间隔多天的快照差按天均摊到每一天，再按日历窗口求和；上期覆盖不足一半时只报本期、不算百分比
+const comparisons = computed(() => {
+  const points = [...props.history].sort((a, b) => a.date.localeCompare(b.date));
+  const byDay = new Map();
+  for (let i = 1; i < points.length; i++) {
+    const diff = points[i].totalUsed - points[i - 1].totalUsed;
+    if (diff < 0) continue;
+    const start = new Date(points[i - 1].date);
+    const end = new Date(points[i].date);
+    const gapDays = Math.max(1, Math.round((end - start) / 86400000));
+    for (let d = 1; d <= gapDays; d++) {
+      const day = new Date(start.getTime() + d * 86400000);
+      const key = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
+      byDay.set(key, (byDay.get(key) || 0) + diff / gapDays);
+    }
+  }
+  if (!byDay.size) return [];
+  const latest = [...byDay.keys()].sort().pop();
+  const latestTime = new Date(latest).getTime();
+  const sumWindow = (fromOffset, toOffset) => {
+    let sum = 0;
+    let covered = 0;
+    for (let offset = fromOffset; offset < toOffset; offset++) {
+      const day = new Date(latestTime - offset * 86400000);
+      const key = `${day.getFullYear()}-${String(day.getMonth() + 1).padStart(2, '0')}-${String(day.getDate()).padStart(2, '0')}`;
+      if (byDay.has(key)) { sum += byDay.get(key); covered++; }
+    }
+    return { sum, covered };
+  };
+  const defs = [
+    { key: 'day', label: '日环比', curLabel: '最近一天', prevLabel: '前一天', days: 1 },
+    { key: 'week', label: '周环比', curLabel: '近 7 天', prevLabel: '前 7 天', days: 7 },
+    { key: 'month', label: '月环比', curLabel: '近 30 天', prevLabel: '前 30 天', days: 30 },
+  ];
+  return defs.map((def) => {
+    const cur = sumWindow(0, def.days);
+    const prev = sumWindow(def.days, def.days * 2);
+    const enough = prev.covered >= Math.ceil(def.days / 2) && prev.sum > 0;
+    const pct = enough ? ((cur.sum - prev.sum) / prev.sum) * 100 : null;
+    return { ...def, cur: cur.sum, curCovered: cur.covered, prev: prev.sum, prevCovered: prev.covered, pct };
+  });
+});
+
 // 流量日历热力图：近 13 周，一格一天
 const heatmap = computed(() => {
   const byDate = new Map(dailySeries.value.map((d) => [d.date, d.bytes]));
@@ -341,6 +385,7 @@ const SECTION_DEFS = [
   { key: 'usage', label: '各订阅流量使用率' },
   { key: 'nodes', label: '节点分布（按订阅）' },
   { key: 'trend', label: '每日流量用量' },
+  { key: 'compare', label: '用量环比' },
   { key: 'ranking', label: '订阅流量排行' },
   { key: 'heatmap', label: '流量日历' },
   { key: 'forecast', label: '流量耗尽预测' },
@@ -401,6 +446,9 @@ const sectionSummaries = computed(() => ({
   trend: trend.value.avgDaily > 0
     ? `日均 ${formatBytes(trend.value.avgDaily)}${trend.value.estDate ? ` · 预计 ${trend.value.estDate} 耗尽` : ''}`
     : `已记录 ${trend.value.recordedDays} 天`,
+  compare: comparisons.value.length && comparisons.value[0].pct !== null
+    ? `日环比 ${comparisons.value[0].pct >= 0 ? '+' : ''}${comparisons.value[0].pct.toFixed(0)}%`
+    : '数据记录中',
   ranking: dailyRankings.value.length
     ? `${dailyRankings.value[0].rows[0].name} ${formatBytes(dailyRankings.value[0].rows[0].bytes)}`
     : '数据记录中',
@@ -669,6 +717,32 @@ const donut = computed(() => {
         <p v-if="!trend.bars.length" class="mt-4 text-sm leading-relaxed text-gray-400">
           趋势数据记录中（已记录 {{ trend.recordedDays }} 天）。每天自动记一条，明天起这里会显示每日用量柱状图和剩余可用天数估算。
         </p>
+        </div>
+      </div>
+      <div v-show="!isSectionHidden('compare')" :style="{ order: sectionOrderIndex('compare') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
+        <button class="flex w-full items-center gap-3 px-5 py-4 text-left sm:px-6" @click="toggleSection('compare')">
+          <span class="text-sm font-medium text-gray-700 dark:text-gray-200">用量环比</span>
+          <span class="ml-auto truncate text-xs tabular-nums text-gray-400">{{ sectionSummaries.compare }}</span>
+          <svg class="h-4 w-4 shrink-0 text-gray-300 transition-transform duration-300 dark:text-gray-600" :class="{ 'rotate-180': openSections.compare }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
+        </button>
+        <div v-show="openSections.compare" class="px-5 pb-5 sm:px-6">
+          <div v-if="comparisons.length" class="space-y-1">
+            <div v-for="row in comparisons" :key="row.key" class="rounded-2xl px-3 py-2.5">
+              <div class="flex items-baseline gap-3">
+                <span class="min-w-0 flex-1 text-sm text-gray-700 dark:text-gray-200">{{ row.label }}</span>
+                <span
+                  v-if="row.pct !== null"
+                  class="shrink-0 text-sm font-medium tabular-nums"
+                  :class="row.pct > 0 ? 'text-amber-600 dark:text-amber-400' : row.pct < 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-gray-400'"
+                >{{ row.pct > 0 ? '▲' : row.pct < 0 ? '▼' : '—' }} {{ row.pct >= 0 ? '+' : '' }}{{ row.pct.toFixed(1) }}%</span>
+                <span v-else class="shrink-0 text-sm text-gray-400">数据不足</span>
+              </div>
+              <p class="mt-0.5 text-xs tabular-nums text-gray-400">
+                {{ row.curLabel }} {{ formatBytes(row.cur) }} · {{ row.prevLabel }} {{ row.prevCovered ? formatBytes(row.prev) : '暂无数据' }}<template v-if="row.pct === null"> · 上期已记录 {{ row.prevCovered }}/{{ row.days }} 天，攒够后自动算环比</template>
+              </p>
+            </div>
+          </div>
+          <p v-else class="text-sm leading-relaxed text-gray-400">环比数据记录中，攒够两天快照后这里会显示日、周、月环比。</p>
         </div>
       </div>
       <div v-show="!isSectionHidden('ranking')" :style="{ order: sectionOrderIndex('ranking') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">

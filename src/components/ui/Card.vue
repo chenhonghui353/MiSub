@@ -7,7 +7,8 @@ const props = defineProps({
     required: true
   },
   history: { type: Array, default: () => [] },
-  regionInfo: { type: Object, default: null }
+  regionInfo: { type: Object, default: null },
+  compact: { type: Boolean, default: false }
 });
 
 const emit = defineEmits(['delete', 'change', 'update', 'edit', 'preview']);
@@ -161,8 +162,8 @@ const regionRows = computed(() => {
 
 <template>
   <div
-    class="group flex h-full flex-col rounded-3xl bg-white/80 dark:bg-gray-900/70 px-5 py-5 ring-1 ring-black/5 dark:ring-white/5 transition-opacity duration-300"
-    :class="{ 'opacity-55': !misub.enabled }"
+    class="group flex h-full flex-col bg-white/80 dark:bg-gray-900/70 ring-1 ring-black/5 dark:ring-white/5 transition-opacity duration-300"
+    :class="[compact ? 'rounded-2xl px-4 py-3.5' : 'rounded-3xl px-5 py-5', { 'opacity-55': !misub.enabled }]"
   >
     <!-- 名称 + 使用率 -->
     <div class="flex items-start justify-between gap-3">
@@ -195,27 +196,28 @@ const regionRows = computed(() => {
     <!-- 流量大数字 -->
     <div v-if="trafficInfo" class="mt-2 grow">
       <p class="tabular-nums text-gray-900 dark:text-white">
-        <span class="text-3xl font-light tracking-tight">{{ trafficInfo.used }}</span>
+        <span class="font-light tracking-tight" :class="compact ? 'text-2xl' : 'text-3xl'">{{ trafficInfo.used }}</span>
         <span class="ml-1 text-sm text-gray-400">/ {{ trafficInfo.total }}</span>
       </p>
-      <div class="mt-4 h-1.5 overflow-hidden rounded-full bg-emerald-100 dark:bg-emerald-500/15">
+      <div class="h-1.5 overflow-hidden rounded-full bg-emerald-100 dark:bg-emerald-500/15" :class="compact ? 'mt-2.5' : 'mt-4'">
         <div
           class="h-full rounded-full transition-all duration-500"
           :class="trafficInfo.percentage >= 95 ? 'bg-red-500' : trafficInfo.percentage >= 80 ? 'bg-amber-500' : 'bg-emerald-500'"
           :style="{ width: Math.max(trafficInfo.percentage, 1) + '%' }"
         ></div>
       </div>
-      <p class="mt-3 text-sm tabular-nums text-gray-400">剩余流量：{{ trafficInfo.remaining }}</p>
+      <p class="tabular-nums text-gray-400" :class="compact ? 'mt-2 text-[13px]' : 'mt-3 text-sm'">剩余流量：{{ trafficInfo.remaining }}</p>
     </div>
     <div v-else class="mt-2 grow">
-      <p class="text-3xl font-light tracking-tight text-gray-300 dark:text-gray-600">—</p>
-      <p class="mt-3 text-sm text-gray-400">暂无流量信息，点刷新获取</p>
+      <p class="font-light tracking-tight text-gray-300 dark:text-gray-600" :class="compact ? 'text-2xl' : 'text-3xl'">—</p>
+      <p class="text-sm text-gray-400" :class="compact ? 'mt-2' : 'mt-3'">暂无流量信息，点刷新获取</p>
     </div>
 
     <!-- 近 7 天迷你趋势 + 详情开关 -->
     <button
       @click="showDetail = !showDetail"
-      class="mt-4 flex w-full items-center gap-3 rounded-2xl bg-gray-50 px-3 py-2 text-left transition-colors hover:bg-gray-100 dark:bg-white/5 dark:hover:bg-white/10"
+      class="flex w-full items-center gap-3 rounded-2xl bg-gray-50 px-3 text-left transition-colors hover:bg-gray-100 dark:bg-white/5 dark:hover:bg-white/10"
+      :class="compact ? 'mt-2.5 py-1.5' : 'mt-4 py-2'"
       :title="showDetail ? '收起详情' : '展开单机场详情'"
     >
       <span class="shrink-0">
@@ -224,7 +226,7 @@ const regionRows = computed(() => {
           {{ lastDaily ? `日均 ${formatBytes(avgDailyRecent)}` : '数据记录中' }}
         </span>
       </span>
-      <svg v-if="spark" viewBox="0 0 100 28" preserveAspectRatio="none" class="h-7 min-w-0 flex-1">
+      <svg v-if="spark" viewBox="0 0 100 28" preserveAspectRatio="none" class="min-w-0 flex-1" :class="compact ? 'h-5' : 'h-7'">
         <path v-if="!spark.single" :d="spark.area" class="fill-emerald-500/15" />
         <polyline v-if="!spark.single" :points="spark.points" fill="none" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" class="stroke-emerald-500" vector-effect="non-scaling-stroke" />
         <circle :cx="spark.last[0]" :cy="spark.last[1]" r="2.2" class="fill-emerald-500" />
@@ -284,7 +286,7 @@ const regionRows = computed(() => {
     </div>
 
     <!-- 底栏：开关 / 到期 / 节点数 / 刷新 -->
-    <div class="mt-4 flex items-center justify-between border-t border-gray-100 pt-4 dark:border-white/5">
+    <div class="flex items-center justify-between border-t border-gray-100 dark:border-white/5" :class="compact ? 'mt-2.5 pt-2.5' : 'mt-4 pt-4'">
       <div class="flex items-center gap-3">
         <label class="relative inline-flex cursor-pointer items-center">
           <input type="checkbox" v-model="misub.enabled" @change="emit('change')" class="peer sr-only">
