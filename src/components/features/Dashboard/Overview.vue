@@ -328,6 +328,65 @@ const toggleSection = (key) => {
   localStorage.setItem('overviewOpenSections', JSON.stringify(openSections.value));
 };
 
+// 概览布局自定义：折叠项排序/隐藏 + 流量大数字优先看已用还是剩余（存 localStorage）
+const SECTION_DEFS = [
+  { key: 'usage', label: '各订阅流量使用率' },
+  { key: 'nodes', label: '节点分布（按订阅）' },
+  { key: 'trend', label: '每日流量用量' },
+  { key: 'ranking', label: '订阅流量排行' },
+  { key: 'heatmap', label: '流量日历' },
+  { key: 'forecast', label: '流量耗尽预测' },
+  { key: 'region', label: '节点地区分布' },
+];
+const DEFAULT_LAYOUT = { order: SECTION_DEFS.map((d) => d.key), hidden: [], trafficFirst: 'used' };
+const loadLayout = () => {
+  try {
+    const saved = JSON.parse(localStorage.getItem('overviewLayoutV1') || 'null');
+    if (!saved) return { ...DEFAULT_LAYOUT };
+    const known = new Set(SECTION_DEFS.map((d) => d.key));
+    const order = (Array.isArray(saved.order) ? saved.order : []).filter((k) => known.has(k));
+    for (const d of SECTION_DEFS) if (!order.includes(d.key)) order.push(d.key);
+    const hidden = (Array.isArray(saved.hidden) ? saved.hidden : []).filter((k) => known.has(k));
+    return { order, hidden, trafficFirst: saved.trafficFirst === 'remaining' ? 'remaining' : 'used' };
+  } catch {
+    return { ...DEFAULT_LAYOUT };
+  }
+};
+const layout = ref(loadLayout());
+const showLayoutPanel = ref(false);
+const persistLayout = () => localStorage.setItem('overviewLayoutV1', JSON.stringify(layout.value));
+const sectionOrderIndex = (key) => layout.value.order.indexOf(key);
+const isSectionHidden = (key) => layout.value.hidden.includes(key);
+const visibleSectionCount = computed(() => SECTION_DEFS.length - layout.value.hidden.length);
+const orderedSectionDefs = computed(() =>
+  layout.value.order.map((key) => SECTION_DEFS.find((d) => d.key === key)).filter(Boolean)
+);
+const moveSection = (key, dir) => {
+  const order = [...layout.value.order];
+  const i = order.indexOf(key);
+  const j = i + dir;
+  if (i < 0 || j < 0 || j >= order.length) return;
+  [order[i], order[j]] = [order[j], order[i]];
+  layout.value = { ...layout.value, order };
+  persistLayout();
+};
+const toggleSectionHidden = (key) => {
+  const hidden = isSectionHidden(key)
+    ? layout.value.hidden.filter((k) => k !== key)
+    : [...layout.value.hidden, key];
+  layout.value = { ...layout.value, hidden };
+  persistLayout();
+};
+const setTrafficFirst = (mode) => {
+  layout.value = { ...layout.value, trafficFirst: mode };
+  persistLayout();
+};
+const resetLayout = () => {
+  layout.value = { order: [...DEFAULT_LAYOUT.order], hidden: [], trafficFirst: 'used' };
+  persistLayout();
+};
+const remainingFirst = computed(() => layout.value.trafficFirst === 'remaining');
+
 const sectionSummaries = computed(() => ({
   usage: usageBars.value.length ? `最高 ${Math.max(...usageBars.value.map((x) => x.traffic.percent)).toFixed(0)}%` : '',
   nodes: donut.value.total ? `${donut.value.total} 个节点` : '',
@@ -390,14 +449,14 @@ const donut = computed(() => {
     <!-- 总流量：大数字 + 细进度条，一眼看清 -->
     <div class="rounded-3xl bg-white/80 dark:bg-gray-900/70 ring-1 ring-black/5 dark:ring-white/5 px-5 py-5 sm:px-6">
       <div class="flex items-baseline justify-between">
-        <p class="text-sm text-gray-500 dark:text-gray-400">总流量</p>
+        <p class="text-sm text-gray-500 dark:text-gray-400">{{ remainingFirst ? '剩余总流量' : '总流量' }}</p>
         <p v-if="totalTraffic.hasData" class="text-sm tabular-nums text-gray-500 dark:text-gray-400">
-          {{ totalTraffic.percent.toFixed(1) }}%
+          {{ (remainingFirst ? 100 - totalTraffic.percent : totalTraffic.percent).toFixed(1) }}%
         </p>
       </div>
       <template v-if="totalTraffic.hasData">
         <p class="mt-2 tabular-nums text-gray-900 dark:text-white">
-          <span class="text-4xl font-light tracking-tight">{{ formatBytes(totalTraffic.used) }}</span>
+          <span class="text-4xl font-light tracking-tight">{{ formatBytes(remainingFirst ? totalTraffic.remaining : totalTraffic.used) }}</span>
           <span class="ml-1 text-base text-gray-400">/ {{ formatBytes(totalTraffic.total) }}</span>
         </p>
         <div class="mt-4 h-1.5 overflow-hidden rounded-full bg-emerald-100 dark:bg-emerald-500/15">
@@ -408,7 +467,7 @@ const donut = computed(() => {
           ></div>
         </div>
         <p class="mt-3 text-sm tabular-nums text-gray-400">
-          剩余流量：{{ formatBytes(totalTraffic.remaining) }}
+          {{ remainingFirst ? `已用流量：${formatBytes(totalTraffic.used)}` : `剩余流量：${formatBytes(totalTraffic.remaining)}` }}
         </p>
       </template>
       <p v-else class="mt-2 text-sm text-gray-400">
@@ -434,9 +493,84 @@ const donut = computed(() => {
       </div>
     </div>
 
-    <!-- 二级内容：折叠展示，默认收起 -->
-    <div class="divide-y divide-gray-100 overflow-hidden rounded-3xl bg-white/80 ring-1 ring-black/5 dark:divide-white/5 dark:bg-gray-900/70 dark:ring-white/5">
-      <div>
+    <!-- 布局自定义入口 -->
+    <div class="flex justify-end px-1">
+      <button
+        @click="showLayoutPanel = !showLayoutPanel"
+        class="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs text-gray-500 ring-1 ring-black/5 transition-colors hover:text-teal-600 dark:text-gray-400 dark:ring-white/10 dark:hover:text-teal-400"
+      >
+        <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h13M21 18h-1" /><circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="19" cy="18" r="2" /></svg>
+        自定义布局
+      </button>
+    </div>
+
+    <!-- 布局自定义面板 -->
+    <div v-if="showLayoutPanel" class="rounded-3xl bg-white/80 px-5 py-5 ring-1 ring-black/5 dark:bg-gray-900/70 dark:ring-white/5 sm:px-6">
+      <div class="flex items-center justify-between gap-3">
+        <p class="text-sm font-medium text-gray-700 dark:text-gray-200">概览布局</p>
+        <button @click="showLayoutPanel = false" class="rounded-full bg-teal-500 px-3 py-1 text-xs font-medium text-white transition-colors hover:bg-teal-600">完成</button>
+      </div>
+
+      <p class="mt-4 text-xs text-gray-400">流量大数字优先看</p>
+      <div class="mt-2 flex rounded-full bg-gray-100 p-1 dark:bg-white/5">
+        <button
+          @click="setTrafficFirst('used')"
+          class="flex-1 rounded-full py-1.5 text-xs transition-colors"
+          :class="!remainingFirst ? 'bg-white font-medium text-gray-800 shadow-xs dark:bg-gray-700 dark:text-white' : 'text-gray-500 dark:text-gray-400'"
+        >已用优先</button>
+        <button
+          @click="setTrafficFirst('remaining')"
+          class="flex-1 rounded-full py-1.5 text-xs transition-colors"
+          :class="remainingFirst ? 'bg-white font-medium text-gray-800 shadow-xs dark:bg-gray-700 dark:text-white' : 'text-gray-500 dark:text-gray-400'"
+        >剩余优先</button>
+      </div>
+
+      <p class="mt-5 text-xs text-gray-400">下方折叠项顺序与显示</p>
+      <div class="mt-2 divide-y divide-gray-100 dark:divide-white/5">
+        <div
+          v-for="(def, idx) in orderedSectionDefs"
+          :key="def.key"
+          class="flex items-center gap-2 py-2.5"
+          :class="{ 'opacity-45': isSectionHidden(def.key) }"
+        >
+          <span class="min-w-0 flex-1 truncate text-sm text-gray-700 dark:text-gray-200">{{ def.label }}</span>
+          <button
+            @click="moveSection(def.key, -1)"
+            :disabled="idx === 0"
+            class="rounded-full p-1.5 text-gray-400 transition-colors hover:text-teal-600 disabled:opacity-30 dark:hover:text-teal-400"
+            title="上移"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M5 15l7-7 7 7" /></svg>
+          </button>
+          <button
+            @click="moveSection(def.key, 1)"
+            :disabled="idx === orderedSectionDefs.length - 1"
+            class="rounded-full p-1.5 text-gray-400 transition-colors hover:text-teal-600 disabled:opacity-30 dark:hover:text-teal-400"
+            title="下移"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
+          </button>
+          <button
+            @click="toggleSectionHidden(def.key)"
+            class="rounded-full p-1.5 transition-colors"
+            :class="isSectionHidden(def.key) ? 'text-gray-300 hover:text-teal-600 dark:text-gray-600' : 'text-teal-600 hover:text-gray-400 dark:text-teal-400'"
+            :title="isSectionHidden(def.key) ? '显示' : '隐藏'"
+          >
+            <svg v-if="!isSectionHidden(def.key)" xmlns="http://www.w3.org/2000/svg" class="h-4.5 w-4.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /><path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" /></svg>
+            <svg v-else xmlns="http://www.w3.org/2000/svg" class="h-4.5 w-4.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M13.875 18.825A10.05 10.05 0 0112 19c-4.478 0-8.268-2.943-9.543-7a10.5 10.5 0 014.168-4.33M9.88 9.88a3 3 0 104.24 4.24M9.88 9.88L3 3m6.88 6.88L21 21" /></svg>
+          </button>
+        </div>
+      </div>
+
+      <div class="mt-4 flex items-center justify-between">
+        <p class="text-[11px] text-gray-400">改动立即生效并记住，下次打开保持</p>
+        <button @click="resetLayout" class="text-xs text-gray-500 transition-colors hover:text-red-500 dark:text-gray-400">恢复默认</button>
+      </div>
+    </div>
+
+    <!-- 二级内容：折叠展示，默认收起（顺序/隐藏按布局设置） -->
+    <div v-show="visibleSectionCount > 0" class="flex flex-col overflow-hidden rounded-3xl bg-white/80 ring-1 ring-black/5 dark:bg-gray-900/70 dark:ring-white/5">
+      <div v-show="!isSectionHidden('usage')" :style="{ order: sectionOrderIndex('usage') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
         <button class="flex w-full items-center gap-3 px-5 py-4 text-left sm:px-6" @click="toggleSection('usage')">
           <span class="text-sm font-medium text-gray-700 dark:text-gray-200">各订阅流量使用率</span>
           <span class="ml-auto truncate text-xs tabular-nums text-gray-400">{{ sectionSummaries.usage }}</span>
@@ -448,8 +582,8 @@ const donut = computed(() => {
             <div class="flex items-baseline justify-between gap-3 text-sm">
               <span class="truncate text-gray-700 dark:text-gray-200">{{ sub.name || '未命名订阅' }}</span>
               <span class="shrink-0 tabular-nums text-gray-400">
-                {{ formatBytes(traffic.used) }} / {{ formatBytes(traffic.total) }}
-                <span class="ml-1 text-gray-500 dark:text-gray-300">{{ traffic.percent.toFixed(1) }}%</span>
+                {{ remainingFirst ? `剩余 ${formatBytes(traffic.remaining)}` : formatBytes(traffic.used) }} / {{ formatBytes(traffic.total) }}
+                <span class="ml-1 text-gray-500 dark:text-gray-300">{{ (remainingFirst ? 100 - traffic.percent : traffic.percent).toFixed(1) }}%</span>
               </span>
             </div>
             <div class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-emerald-100 dark:bg-emerald-500/15">
@@ -464,7 +598,7 @@ const donut = computed(() => {
         <p v-else class="mt-4 text-sm text-gray-400">暂无数据</p>
         </div>
       </div>
-      <div>
+      <div v-show="!isSectionHidden('nodes')" :style="{ order: sectionOrderIndex('nodes') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
         <button class="flex w-full items-center gap-3 px-5 py-4 text-left sm:px-6" @click="toggleSection('nodes')">
           <span class="text-sm font-medium text-gray-700 dark:text-gray-200">节点分布（按订阅）</span>
           <span class="ml-auto truncate text-xs tabular-nums text-gray-400">{{ sectionSummaries.nodes }}</span>
@@ -504,7 +638,7 @@ const donut = computed(() => {
 
         </div>
       </div>
-      <div>
+      <div v-show="!isSectionHidden('trend')" :style="{ order: sectionOrderIndex('trend') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
         <button class="flex w-full items-center gap-3 px-5 py-4 text-left sm:px-6" @click="toggleSection('trend')">
           <span class="text-sm font-medium text-gray-700 dark:text-gray-200">每日流量用量</span>
           <span class="ml-auto truncate text-xs tabular-nums text-gray-400">{{ sectionSummaries.trend }}</span>
@@ -525,7 +659,7 @@ const donut = computed(() => {
         </p>
         </div>
       </div>
-      <div>
+      <div v-show="!isSectionHidden('ranking')" :style="{ order: sectionOrderIndex('ranking') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
         <button class="flex w-full items-center gap-3 px-5 py-4 text-left sm:px-6" @click="toggleSection('ranking')">
           <span class="text-sm font-medium text-gray-700 dark:text-gray-200">订阅流量排行</span>
           <span class="ml-auto truncate text-xs tabular-nums text-gray-400">{{ sectionSummaries.ranking }}</span>
@@ -579,7 +713,7 @@ const donut = computed(() => {
           <p v-else class="text-sm leading-relaxed text-gray-400">排行数据记录中，攒够两天快照后这里会按天显示各订阅用了多少流量。</p>
         </div>
       </div>
-      <div>
+      <div v-show="!isSectionHidden('heatmap')" :style="{ order: sectionOrderIndex('heatmap') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
         <button class="flex w-full items-center gap-3 px-5 py-4 text-left sm:px-6" @click="toggleSection('heatmap')">
           <span class="text-sm font-medium text-gray-700 dark:text-gray-200">流量日历</span>
           <span class="ml-auto truncate text-xs tabular-nums text-gray-400">{{ sectionSummaries.heatmap }}</span>
@@ -618,7 +752,7 @@ const donut = computed(() => {
           </div>
         </div>
       </div>
-      <div>
+      <div v-show="!isSectionHidden('forecast')" :style="{ order: sectionOrderIndex('forecast') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
         <button class="flex w-full items-center gap-3 px-5 py-4 text-left sm:px-6" @click="toggleSection('forecast')">
           <span class="text-sm font-medium text-gray-700 dark:text-gray-200">流量耗尽预测</span>
           <span class="ml-auto truncate text-xs tabular-nums text-gray-400">{{ sectionSummaries.forecast }}</span>
@@ -643,7 +777,7 @@ const donut = computed(() => {
           <p v-else class="text-sm leading-relaxed text-gray-400">预测数据记录中，攒够两天快照后这里会按各订阅日均用量估算耗尽日期。</p>
         </div>
       </div>
-      <div>
+      <div v-show="!isSectionHidden('region')" :style="{ order: sectionOrderIndex('region') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
         <button class="flex w-full items-center gap-3 px-5 py-4 text-left sm:px-6" @click="toggleSection('region')">
           <span class="text-sm font-medium text-gray-700 dark:text-gray-200">节点地区分布</span>
           <span class="ml-auto truncate text-xs tabular-nums text-gray-400">{{ sectionSummaries.region }}</span>
