@@ -23,6 +23,14 @@ const formatBytes = (bytes, decimals = 2) => {
   return `${parseFloat((bytes / Math.pow(k, i)).toFixed(dm))} ${sizes[i]}`;
 };
 
+// 预计耗尽日期：完整年月日，如 2027年1月15日（超过 100 年不再给具体日期）
+const formatEstDate = (estDays) => {
+  if (estDays === null || estDays === undefined) return null;
+  if (estDays > 36500) return '100 年以后';
+  const d = new Date(Date.now() + estDays * 86400000);
+  return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`;
+};
+
 const trafficInfo = computed(() => {
   const info = props.misub.userInfo;
   const REASONABLE_TRAFFIC_LIMIT_BYTES = 10 * 1024 * 1024 * 1024 * 1024 * 1024; // 10 PB
@@ -133,9 +141,7 @@ const forecast = computed(() => {
   const avgDaily = usedDiff > 0 ? usedDiff / spanDays : 0;
   const remaining = trafficInfo.value.remainingBytes;
   const estDays = avgDaily > 0 ? Math.floor(remaining / avgDaily) : null;
-  const estDate = estDays !== null
-    ? new Date(Date.now() + estDays * 86400000).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })
-    : null;
+  const estDate = formatEstDate(estDays);
   return { avgDaily, remaining, estDays, estDate };
 });
 
@@ -248,9 +254,12 @@ const regionRows = computed(() => {
 
       <div>
         <p class="mb-1 text-xs font-medium text-gray-500 dark:text-gray-400">流量耗尽预测</p>
-        <p v-if="forecast && forecast.estDays !== null" class="text-xs tabular-nums" :class="forecast.estDays <= 3 ? 'text-red-500' : forecast.estDays <= 7 ? 'text-amber-600 dark:text-amber-400' : 'text-gray-600 dark:text-gray-300'">
-          日均 {{ formatBytes(forecast.avgDaily) }} · 剩余 {{ formatBytes(forecast.remaining) }} · 约 {{ forecast.estDays }} 天后耗尽（{{ forecast.estDate }}）
-        </p>
+        <template v-if="forecast && forecast.estDays !== null">
+          <p class="text-xs tabular-nums" :class="forecast.estDays <= 3 ? 'text-red-500' : forecast.estDays <= 7 ? 'text-amber-600 dark:text-amber-400' : 'text-gray-600 dark:text-gray-300'">
+            预计 {{ forecast.estDate }} 耗尽（约 {{ forecast.estDays }} 天后）
+          </p>
+          <p class="mt-0.5 text-xs tabular-nums text-gray-400">日均 {{ formatBytes(forecast.avgDaily) }} · 剩余 {{ formatBytes(forecast.remaining) }}</p>
+        </template>
         <p v-else-if="forecast" class="text-xs text-gray-400">近期无用量，暂时不用担心耗尽。</p>
         <p v-else class="text-xs text-gray-400">数据记录中，攒够两天快照后开始预测。</p>
       </div>

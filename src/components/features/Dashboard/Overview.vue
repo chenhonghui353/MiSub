@@ -22,6 +22,14 @@ const formatBytes = (bytes) => {
   return `${parseFloat(value.toFixed(value >= 100 ? 0 : value >= 10 ? 1 : 2))} ${units[i]}`;
 };
 
+// 预计耗尽日期：完整年月日，如 2027年1月15日（超过 100 年不再给具体日期）
+const formatEstDate = (estDays) => {
+  if (estDays === null || estDays === undefined) return null;
+  if (estDays > 36500) return '100 年以后';
+  const d = new Date(Date.now() + estDays * 86400000);
+  return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`;
+};
+
 const trafficOf = (sub) => {
   const info = sub?.userInfo;
   if (!info || !(info.total > 0) || info.total >= REASONABLE_LIMIT) return null;
@@ -155,6 +163,7 @@ const trend = computed(() => {
     })),
     avgDaily,
     estDays,
+    estDate: formatEstDate(estDays),
     recordedDays: points.length,
   };
 });
@@ -303,9 +312,7 @@ const forecasts = computed(() => {
     const remaining = Math.max(0, info.total - ((info.upload || 0) + (info.download || 0)));
     const avgDaily = usedDiff > 0 ? usedDiff / spanDays : 0;
     const estDays = avgDaily > 0 ? Math.floor(remaining / avgDaily) : null;
-    const estDate = estDays !== null
-      ? new Date(Date.now() + estDays * 86400000).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })
-      : null;
+    const estDate = formatEstDate(estDays);
     rows.push({ id: sub.id, name: sub.name || '未命名订阅', remaining, avgDaily, estDays, estDate });
   }
   return rows.sort((a, b) => (a.estDays ?? Infinity) - (b.estDays ?? Infinity));
@@ -392,14 +399,14 @@ const sectionSummaries = computed(() => ({
   usage: usageBars.value.length ? `最高 ${Math.max(...usageBars.value.map((x) => x.traffic.percent)).toFixed(0)}%` : '',
   nodes: donut.value.total ? `${donut.value.total} 个节点` : '',
   trend: trend.value.avgDaily > 0
-    ? `日均 ${formatBytes(trend.value.avgDaily)}${trend.value.estDays !== null ? ` · 剩余约 ${trend.value.estDays} 天` : ''}`
+    ? `日均 ${formatBytes(trend.value.avgDaily)}${trend.value.estDate ? ` · 预计 ${trend.value.estDate} 耗尽` : ''}`
     : `已记录 ${trend.value.recordedDays} 天`,
   ranking: dailyRankings.value.length
     ? `${dailyRankings.value[0].rows[0].name} ${formatBytes(dailyRankings.value[0].rows[0].bytes)}`
     : '数据记录中',
   heatmap: heatmap.value.weekTotal > 0 ? `近7天 ${formatBytes(heatmap.value.weekTotal)}` : '数据记录中',
-  forecast: forecasts.value.length && forecasts.value[0].estDays !== null
-    ? `${forecasts.value[0].name} 约 ${forecasts.value[0].estDays} 天后耗尽`
+  forecast: forecasts.value.length && forecasts.value[0].estDate
+    ? `${forecasts.value[0].name} 预计 ${forecasts.value[0].estDate} 耗尽`
     : '数据记录中',
   region: regionRows.value.length
     ? `${regionRows.value[0].name}最多 · 共 ${props.regionDistribution.totalNodes} 个`
@@ -656,6 +663,9 @@ const donut = computed(() => {
             <span class="text-[10px] tabular-nums text-gray-400">{{ bar.label }}</span>
           </div>
         </div>
+        <p v-if="trend.bars.length && trend.estDate" class="mt-3 text-xs tabular-nums text-gray-400">
+          近 7 天日均 {{ formatBytes(trend.avgDaily) }} · 剩余 {{ formatBytes(totalTraffic.remaining) }} · 预计 {{ trend.estDate }} 耗尽（约 {{ trend.estDays }} 天后）
+        </p>
         <p v-if="!trend.bars.length" class="mt-4 text-sm leading-relaxed text-gray-400">
           趋势数据记录中（已记录 {{ trend.recordedDays }} 天）。每天自动记一条，明天起这里会显示每日用量柱状图和剩余可用天数估算。
         </p>
@@ -765,15 +775,19 @@ const donut = computed(() => {
             <div
               v-for="row in forecasts"
               :key="row.id"
-              class="flex items-baseline gap-3 rounded-2xl px-3 py-2.5"
+              class="rounded-2xl px-3 py-2.5"
               :class="row.estDays !== null && row.estDays <= 7 ? 'bg-amber-50/80 dark:bg-amber-500/10' : ''"
             >
-              <span class="min-w-0 flex-1 truncate text-sm text-gray-700 dark:text-gray-200" :title="row.name">{{ row.name }}</span>
-              <span class="hidden shrink-0 text-xs tabular-nums text-gray-400 sm:block">剩余 {{ formatBytes(row.remaining) }} · 日均 {{ formatBytes(row.avgDaily) }}</span>
-              <span
-                class="shrink-0 text-sm tabular-nums"
-                :class="row.estDays === null ? 'text-gray-400' : row.estDays <= 3 ? 'font-medium text-red-500' : row.estDays <= 7 ? 'font-medium text-amber-600 dark:text-amber-400' : 'text-gray-700 dark:text-gray-200'"
-              >{{ row.estDays === null ? '近期无用量' : `约 ${row.estDays} 天后耗尽 · ${row.estDate}` }}</span>
+              <div class="flex items-baseline gap-3">
+                <span class="min-w-0 flex-1 truncate text-sm text-gray-700 dark:text-gray-200" :title="row.name">{{ row.name }}</span>
+                <span
+                  class="shrink-0 text-sm tabular-nums"
+                  :class="row.estDays === null ? 'text-gray-400' : row.estDays <= 3 ? 'font-medium text-red-500' : row.estDays <= 7 ? 'font-medium text-amber-600 dark:text-amber-400' : 'text-gray-700 dark:text-gray-200'"
+                >{{ row.estDays === null ? '近期无用量' : `预计 ${row.estDate} 耗尽` }}</span>
+              </div>
+              <p class="mt-0.5 text-xs tabular-nums text-gray-400">
+                剩余 {{ formatBytes(row.remaining) }} · 日均 {{ formatBytes(row.avgDaily) }}<template v-if="row.estDays !== null"> · 约 {{ row.estDays }} 天后</template>
+              </p>
             </div>
           </div>
           <p v-else class="text-sm leading-relaxed text-gray-400">预测数据记录中，攒够两天快照后这里会按各订阅日均用量估算耗尽日期。</p>
