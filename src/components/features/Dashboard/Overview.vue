@@ -125,25 +125,6 @@ const updatedText = computed(() => {
   return `更新于 ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 });
 
-// 到期时间轴（按到期先后，横条=剩余天数，90天封顶）
-const expiryTimeline = computed(() =>
-  enabledSubs.value
-    .filter((sub) => sub.userInfo?.expire)
-    .map((sub) => {
-      const expireMs = sub.userInfo.expire * 1000;
-      const days = Math.ceil((expireMs - Date.now()) / 86400000);
-      return {
-        id: sub.id,
-        name: sub.name || '未命名订阅',
-        days,
-        date: new Date(expireMs).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' }),
-        width: Math.max(2, Math.min(100, (days / 90) * 100)),
-      };
-    })
-    .filter((x) => x.days <= 3650)
-    .sort((a, b) => a.days - b.days)
-);
-
 // 流量趋势：每日用量 = 相邻两天总已用之差（重置/换套餐的负差忽略）
 const trend = computed(() => {
   const points = [...props.history].sort((a, b) => a.date.localeCompare(b.date));
@@ -172,24 +153,42 @@ const trend = computed(() => {
   };
 });
 
-// 近 7 天各订阅用量（首尾快照差）
-const subUsage7d = computed(() => {
+// 每日订阅流量排行：相邻快照各订阅用量差，按天分组（间隔>1天取日均）
+const dailyRankings = computed(() => {
   const points = [...props.history].filter((h) => h.subs).sort((a, b) => a.date.localeCompare(b.date));
-  if (points.length < 2) return [];
-  const last = points[points.length - 1];
-  const cutoff = new Date(last.date).getTime() - 7 * 86400000;
-  const first = points.find((h) => new Date(h.date).getTime() >= cutoff) || points[0];
-  if (first.date === last.date) return [];
-  const rows = [];
-  for (const [id, cur] of Object.entries(last.subs)) {
-    const prev = first.subs?.[id];
-    if (!prev) continue;
-    const diff = cur.used - prev.used;
-    if (diff > 0) rows.push({ id, name: cur.name || '未命名订阅', bytes: diff });
+  const days = [];
+  for (let i = 1; i < points.length; i++) {
+    const gapDays = Math.max(1, Math.round((new Date(points[i].date) - new Date(points[i - 1].date)) / 86400000));
+    const rows = [];
+    for (const [id, cur] of Object.entries(points[i].subs)) {
+      const prev = points[i - 1].subs?.[id];
+      if (!prev) continue;
+      const diff = cur.used - prev.used;
+      if (diff > 0) rows.push({ id, name: cur.name || '未命名订阅', bytes: diff / gapDays });
+    }
+    if (!rows.length) continue;
+    rows.sort((a, b) => b.bytes - a.bytes);
+    const total = rows.reduce((a, r) => a + r.bytes, 0);
+    const max = rows[0].bytes;
+    days.push({
+      date: points[i].date,
+      label: points[i].date.slice(5).replace('-', '/'),
+      gapDays,
+      total,
+      rows: rows.map((r, idx) => ({
+        ...r,
+        rank: idx + 1,
+        width: Math.max(3, (r.bytes / max) * 100),
+        share: total ? Math.round((r.bytes / total) * 100) : 0,
+      })),
+    });
   }
-  const max = Math.max(...rows.map((r) => r.bytes), 1);
-  return rows.sort((a, b) => b.bytes - a.bytes).map((r) => ({ ...r, width: Math.max(3, (r.bytes / max) * 100) }));
+  return days.slice(-7).reverse(); // 最新在前
 });
+const selectedRankDate = ref(null);
+const activeRanking = computed(() =>
+  dailyRankings.value.find((d) => d.date === selectedRankDate.value) || dailyRankings.value[0] || null
+);
 
 const regionRows = computed(() => {
   const data = props.regionDistribution;
@@ -215,9 +214,9 @@ const sectionSummaries = computed(() => ({
   trend: trend.value.avgDaily > 0
     ? `日均 ${formatBytes(trend.value.avgDaily)}${trend.value.estDays !== null ? ` · 剩余约 ${trend.value.estDays} 天` : ''}`
     : `已记录 ${trend.value.recordedDays} 天`,
-  expiry: expiryTimeline.value.length
-    ? (expiryTimeline.value[0].days < 0 ? '有已过期' : `最近 ${expiryTimeline.value[0].days} 天后到期`)
-    : '',
+  ranking: dailyRankings.value.length
+    ? `${dailyRankings.value[0].rows[0].name} ${formatBytes(dailyRankings.value[0].rows[0].bytes)}`
+    : '数据记录中',
   region: regionRows.value.length
     ? `${regionRows.value[0].name}最多 · 共 ${props.regionDistribution.totalNodes} 个`
     : (props.regionDistribution ? '暂无数据' : '统计中…'),
@@ -397,49 +396,43 @@ const donut = computed(() => {
             <span class="text-[10px] tabular-nums text-gray-400">{{ bar.label }}</span>
           </div>
         </div>
-                <div v-if="subUsage7d.length" class="mt-5 border-t border-gray-100 pt-4 dark:border-white/5">
-                  <p class="text-xs text-gray-400">近 7 天各订阅用量</p>
-                  <div class="mt-3 space-y-2.5">
-                    <div v-for="row in subUsage7d" :key="row.id" class="flex items-center gap-3 text-sm">
-                      <span class="w-28 shrink-0 truncate text-gray-600 dark:text-gray-300" :title="row.name">{{ row.name }}</span>
-                      <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
-                        <div class="h-full rounded-full bg-teal-400 transition-all duration-500" :style="{ width: row.width + '%' }"></div>
-                      </div>
-                      <span class="w-20 shrink-0 text-right tabular-nums text-gray-500 dark:text-gray-400">{{ formatBytes(row.bytes) }}</span>
-                    </div>
-                  </div>
-                </div>
         <p v-if="!trend.bars.length" class="mt-4 text-sm leading-relaxed text-gray-400">
           趋势数据记录中（已记录 {{ trend.recordedDays }} 天）。每天自动记一条，明天起这里会显示每日用量柱状图和剩余可用天数估算。
         </p>
         </div>
       </div>
       <div>
-        <button class="flex w-full items-center gap-3 px-5 py-4 text-left sm:px-6" @click="toggleSection('expiry')">
-          <span class="text-sm font-medium text-gray-700 dark:text-gray-200">到期时间轴</span>
-          <span class="ml-auto truncate text-xs tabular-nums text-gray-400">{{ sectionSummaries.expiry }}</span>
-          <svg class="h-4 w-4 shrink-0 text-gray-300 transition-transform duration-300 dark:text-gray-600" :class="{ 'rotate-180': openSections.expiry }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
+        <button class="flex w-full items-center gap-3 px-5 py-4 text-left sm:px-6" @click="toggleSection('ranking')">
+          <span class="text-sm font-medium text-gray-700 dark:text-gray-200">每日订阅流量排行</span>
+          <span class="ml-auto truncate text-xs tabular-nums text-gray-400">{{ sectionSummaries.ranking }}</span>
+          <svg class="h-4 w-4 shrink-0 text-gray-300 transition-transform duration-300 dark:text-gray-600" :class="{ 'rotate-180': openSections.ranking }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
         </button>
-        <div v-show="openSections.expiry" class="px-5 pb-5 sm:px-6">
-        <div v-if="expiryTimeline.length" class="mt-4 space-y-3.5">
-          <div v-for="item in expiryTimeline" :key="item.id">
-            <div class="flex items-baseline justify-between gap-3 text-sm">
-              <span class="truncate text-gray-700 dark:text-gray-200">{{ item.name }}</span>
-              <span class="shrink-0 tabular-nums" :class="item.days < 0 ? 'text-red-500' : item.days <= 7 ? 'text-amber-600 dark:text-amber-400' : 'text-gray-400'">
-                {{ item.date }} · {{ item.days < 0 ? '已过期' : item.days === 0 ? '今天到期' : `剩 ${item.days} 天` }}
+        <div v-show="openSections.ranking" class="px-5 pb-5 sm:px-6">
+          <template v-if="activeRanking">
+            <div class="flex flex-wrap items-center gap-1.5">
+              <button
+                v-for="day in dailyRankings"
+                :key="day.date"
+                class="rounded-full px-3 py-1 text-xs tabular-nums transition-colors"
+                :class="day.date === activeRanking.date ? 'bg-teal-600 text-white' : 'bg-gray-100 text-gray-500 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-400'"
+                @click="selectedRankDate = day.date"
+              >{{ day.label }}</button>
+              <span class="ml-auto text-xs tabular-nums text-gray-400">
+                当日共 {{ formatBytes(activeRanking.total) }}<span v-if="activeRanking.gapDays > 1">（隔 {{ activeRanking.gapDays }} 天，取日均）</span>
               </span>
             </div>
-            <div class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
-              <div
-                class="h-full rounded-full transition-all duration-500"
-                :class="item.days < 0 ? 'bg-red-500' : item.days <= 7 ? 'bg-amber-500' : item.days <= 30 ? 'bg-teal-400' : 'bg-emerald-500'"
-                :style="{ width: item.width + '%' }"
-              ></div>
+            <div class="mt-4 space-y-3">
+              <div v-for="row in activeRanking.rows" :key="row.id" class="flex items-center gap-3 text-sm">
+                <span class="w-5 shrink-0 text-center tabular-nums" :class="row.rank === 1 ? 'font-semibold text-teal-600 dark:text-teal-400' : 'text-gray-400'">{{ row.rank }}</span>
+                <span class="w-28 shrink-0 truncate text-gray-700 dark:text-gray-200" :title="row.name">{{ row.name }}</span>
+                <div class="h-1.5 flex-1 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
+                  <div class="h-full rounded-full transition-all duration-500" :class="row.rank === 1 ? 'bg-teal-500' : 'bg-emerald-400/70'" :style="{ width: row.width + '%' }"></div>
+                </div>
+                <span class="w-24 shrink-0 text-right tabular-nums text-gray-500 dark:text-gray-400">{{ formatBytes(row.bytes) }} · {{ row.share }}%</span>
+              </div>
             </div>
-          </div>
-        </div>
-        <p v-else class="mt-4 text-sm text-gray-400">暂无到期信息</p>
-
+          </template>
+          <p v-else class="text-sm leading-relaxed text-gray-400">排行数据记录中，攒够两天快照后这里会按天显示各订阅用了多少流量。</p>
         </div>
       </div>
       <div>
