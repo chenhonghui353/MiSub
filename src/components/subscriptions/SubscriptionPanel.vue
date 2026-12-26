@@ -8,13 +8,15 @@ const props = defineProps({
   paginatedSubscriptions: Array,
   currentPage: Number,
   totalPages: Number,
+  itemsPerPage: { type: Number, default: 10 },
+  pageSizeOptions: { type: Array, default: () => [5, 10, 15, 20, 25, 30] },
   isSorting: Boolean,
   sortMode: { type: String, default: 'default' },
   history: { type: Array, default: () => [] },
   regionDistribution: { type: Object, default: null },
 });
 
-const emit = defineEmits(['add', 'delete', 'changePage', 'updateNodeCount', 'edit', 'toggleSort', 'markDirty', 'preview', 'deleteAll', 'refreshAll', 'reorder', 'updateSort']);
+const emit = defineEmits(['add', 'delete', 'changePage', 'updateNodeCount', 'edit', 'toggleSort', 'markDirty', 'preview', 'deleteAll', 'refreshAll', 'reorder', 'updateSort', 'updatePageSize']);
 
 const draggableSubscriptions = computed({
     get: () => [...props.subscriptions],
@@ -78,6 +80,15 @@ onUnmounted(() => {
           <option value="usage">使用率最高</option>
           <option value="remaining">剩余最少</option>
           <option value="expiry">最快到期</option>
+        </select>
+        <select
+          :value="itemsPerPage"
+          @change="emit('updatePageSize', $event.target.value)"
+          class="text-sm px-2 sm:px-3 py-1.5 rounded-lg bg-white/80 dark:bg-gray-800 ring-1 ring-black/5 dark:ring-white/10 text-gray-600 dark:text-gray-300 focus:outline-hidden shrink-0"
+          title="每页显示个数"
+          aria-label="每页显示个数"
+        >
+          <option v-for="size in pageSizeOptions" :key="size" :value="size">{{ size }} 个/页</option>
         </select>
         <button @click="handleAdd" class="text-sm font-semibold px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white transition-colors shadow-xs shrink-0">新增</button>
         <div class="relative shrink-0" ref="subsMoreMenuRef">

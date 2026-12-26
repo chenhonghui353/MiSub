@@ -87,6 +87,7 @@ const manualNodeViewMode = ref('card');
 
 const {
   subscriptions, subsCurrentPage, subsTotalPages, paginatedSubscriptions,
+  subsItemsPerPage, subsPageSizeOptions, setSubsItemsPerPage,
   changeSubsPage, addSubscription, updateSubscription, deleteSubscription, deleteAllSubscriptions,
   addSubscriptionsFromBulk, handleUpdateNodeCount, batchUpdateAllSubscriptions, startAutoUpdate, stopAutoUpdate,
   reorderSubscriptions, refreshAllSilent, sortMode, setSortMode,
@@ -519,11 +520,14 @@ const handleSaveNode = () => {
           :paginated-subscriptions="paginatedSubscriptions"
           :current-page="subsCurrentPage"
           :total-pages="subsTotalPages"
+          :items-per-page="subsItemsPerPage"
+          :page-size-options="subsPageSizeOptions"
           :is-sorting="isSortingSubs"
           :sort-mode="sortMode"
           :history="trafficHistory"
           :region-distribution="regionDistribution"
           @update-sort="setSortMode"
+          @update-page-size="setSubsItemsPerPage"
           @add="handleAddSubscription"
           @delete="handleDeleteSubscriptionWithCleanup"
           @change-page="changeSubsPage"

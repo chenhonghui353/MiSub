@@ -18,7 +18,17 @@ export function useSubscriptions(markDirty) {
   });
 
   const subsCurrentPage = ref(1);
-  const subsItemsPerPage = 6;
+  // 每页显示个数：5/10/15/20/25/30 可选，默认 10，选择记 localStorage
+  const SUBS_PAGE_SIZE_OPTIONS = [5, 10, 15, 20, 25, 30];
+  const savedPageSize = parseInt(localStorage.getItem('subsItemsPerPage'), 10);
+  const subsItemsPerPage = ref(SUBS_PAGE_SIZE_OPTIONS.includes(savedPageSize) ? savedPageSize : 10);
+  const setSubsItemsPerPage = (size) => {
+    const n = parseInt(size, 10);
+    if (!SUBS_PAGE_SIZE_OPTIONS.includes(n)) return;
+    subsItemsPerPage.value = n;
+    localStorage.setItem('subsItemsPerPage', String(n));
+    subsCurrentPage.value = 1;
+  };
 
   const enabledSubscriptions = computed(() => subscriptions.value.filter(s => s.enabled));
 
@@ -64,10 +74,11 @@ export function useSubscriptions(markDirty) {
     return list;
   });
 
-  const subsTotalPages = computed(() => Math.ceil(subscriptions.value.length / subsItemsPerPage));
+  const subsTotalPages = computed(() => Math.max(1, Math.ceil(subscriptions.value.length / subsItemsPerPage.value)));
   const paginatedSubscriptions = computed(() => {
-    const start = (subsCurrentPage.value - 1) * subsItemsPerPage;
-    const end = start + subsItemsPerPage;
+    const page = Math.min(subsCurrentPage.value, subsTotalPages.value);
+    const start = (page - 1) * subsItemsPerPage.value;
+    const end = start + subsItemsPerPage.value;
     return sortedSubscriptions.value.slice(start, end);
   });
 
@@ -383,6 +394,9 @@ export function useSubscriptions(markDirty) {
     subscriptions,
     subsCurrentPage,
     subsTotalPages,
+    subsItemsPerPage,
+    subsPageSizeOptions: SUBS_PAGE_SIZE_OPTIONS,
+    setSubsItemsPerPage,
     paginatedSubscriptions,
     totalRemainingTraffic,
     enabledSubscriptionsCount: computed(() => enabledSubscriptions.value.length),
