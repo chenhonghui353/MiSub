@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onUnmounted, ref } from 'vue';
+import { computed, ref } from 'vue';
 
 const props = defineProps({
   subscriptions: { type: Array, default: () => [] },
@@ -11,7 +11,6 @@ const props = defineProps({
   regionDistribution: { type: Object, default: null },
 });
 
-const emit = defineEmits(['requestRefresh']);
 
 const REASONABLE_LIMIT = 10 * 1024 ** 5; // 10 PB，超过视为无限流量不计入
 
@@ -411,90 +410,6 @@ const barColor = (percent) =>
   percent >= 95 ? 'bg-red-500' : percent >= 80 ? 'bg-amber-500' : 'bg-emerald-500';
 
 
-// 常显大字模式：全屏大数字 + 每 5 分钟自动刷新 + 防息屏（Wake Lock）
-const displayMode = ref(false);
-const clockText = ref('');
-const dateText = ref('');
-const wakeLockActive = ref(false);
-const wakeLockSupported = typeof navigator !== 'undefined' && 'wakeLock' in navigator;
-let wakeLockSentinel = null;
-let clockTimer = null;
-let refreshTimer = null;
-
-const todayUsage = computed(() => {
-  const today = new Date();
-  const todayKey = `${today.getFullYear()}-${String(today.getMonth() + 1).padStart(2, '0')}-${String(today.getDate()).padStart(2, '0')}`;
-  const prev = [...props.history]
-    .filter((h) => h.date < todayKey)
-    .sort((a, b) => a.date.localeCompare(b.date))
-    .pop();
-  if (!prev || !totalTraffic.value.hasData) return null;
-  const diff = totalTraffic.value.used - prev.totalUsed;
-  return diff >= 0 ? diff : null;
-});
-
-// 防烧屏：内容每分钟微移几像素
-const pixelShift = computed(() => {
-  const m = new Date().getMinutes();
-  return { transform: `translate(${(m % 5) - 2}px, ${(Math.floor(m / 5) % 5) - 2}px)` };
-});
-
-const updateClock = () => {
-  const now = new Date();
-  clockText.value = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-  dateText.value = `${now.getMonth() + 1}月${now.getDate()}日 星期${'日一二三四五六'[now.getDay()]}`;
-};
-
-const requestWakeLock = async () => {
-  if (!wakeLockSupported) return;
-  try {
-    wakeLockSentinel = await navigator.wakeLock.request('screen');
-    wakeLockActive.value = true;
-    wakeLockSentinel.addEventListener('release', () => { wakeLockActive.value = false; });
-  } catch {
-    wakeLockActive.value = false;
-  }
-};
-
-const onVisibilityChange = () => {
-  if (displayMode.value && document.visibilityState === 'visible' && !wakeLockActive.value) {
-    requestWakeLock();
-  }
-};
-const onDisplayKeydown = (e) => {
-  if (e.key === 'Escape' && displayMode.value) exitDisplayMode();
-};
-
-const enterDisplayMode = () => {
-  displayMode.value = true;
-  updateClock();
-  emit('requestRefresh');
-  requestWakeLock();
-  clockTimer = setInterval(updateClock, 1000);
-  refreshTimer = setInterval(() => emit('requestRefresh'), 5 * 60 * 1000);
-  document.addEventListener('visibilitychange', onVisibilityChange);
-  document.addEventListener('keydown', onDisplayKeydown);
-};
-
-const exitDisplayMode = () => {
-  displayMode.value = false;
-  if (clockTimer) clearInterval(clockTimer);
-  if (refreshTimer) clearInterval(refreshTimer);
-  clockTimer = null;
-  refreshTimer = null;
-  document.removeEventListener('visibilitychange', onVisibilityChange);
-  document.removeEventListener('keydown', onDisplayKeydown);
-  if (wakeLockSentinel) {
-    wakeLockSentinel.release().catch(() => {});
-    wakeLockSentinel = null;
-  }
-  wakeLockActive.value = false;
-};
-
-onUnmounted(() => {
-  if (displayMode.value) exitDisplayMode();
-});
-
 // 节点分布（环形图）
 const DONUT_COLORS = ['#0d9488', '#0ea5e9', '#10b981', '#06b6d4', '#84cc16', '#3b82f6', '#94a3b8'];
 const donut = computed(() => {
@@ -581,14 +496,7 @@ const donut = computed(() => {
     </div>
 
     <!-- 布局自定义入口 -->
-    <div class="flex justify-end gap-2 px-1">
-      <button
-        @click="enterDisplayMode"
-        class="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs text-gray-500 ring-1 ring-black/5 transition-colors hover:text-teal-600 dark:text-gray-400 dark:ring-white/10 dark:hover:text-teal-400"
-      >
-        <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M9.75 17L9 20l-1 1h8l-1-1-.75-3M3 13h18M5 17h14a2 2 0 002-2V5a2 2 0 00-2-2H5a2 2 0 00-2 2v10a2 2 0 002 2z" /></svg>
-        常显模式
-      </button>
+    <div class="flex justify-end px-1">
       <button
         @click="showLayoutPanel = !showLayoutPanel"
         class="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs text-gray-500 ring-1 ring-black/5 transition-colors hover:text-teal-600 dark:text-gray-400 dark:ring-white/10 dark:hover:text-teal-400"
@@ -893,69 +801,5 @@ const donut = computed(() => {
       </div>
     </div>
 
-    <!-- 常显大字模式 -->
-    <div
-      v-if="displayMode"
-      class="fixed inset-0 z-50 flex flex-col overflow-hidden bg-[#f7fbfb] px-6 py-6 dark:bg-gray-950 sm:px-10"
-    >
-      <div class="pointer-events-none absolute -left-32 -top-32 h-96 w-96 rounded-full opacity-60 blur-3xl" style="background: var(--glow-1, rgba(45,212,191,0.35))"></div>
-      <div class="pointer-events-none absolute -bottom-32 -right-32 h-96 w-96 rounded-full opacity-60 blur-3xl" style="background: var(--glow-2, rgba(56,189,248,0.35))"></div>
-
-      <div class="relative flex items-start justify-between" :style="pixelShift">
-        <div>
-          <p class="text-4xl font-light tabular-nums tracking-tight text-gray-900 dark:text-white sm:text-5xl">{{ clockText }}</p>
-          <p class="mt-1 text-sm text-gray-400">{{ dateText }}</p>
-        </div>
-        <button
-          @click="exitDisplayMode"
-          class="rounded-full px-4 py-2 text-sm text-gray-500 ring-1 ring-black/10 transition-colors hover:text-teal-600 dark:text-gray-400 dark:ring-white/15 dark:hover:text-teal-400"
-        >退出常显</button>
-      </div>
-
-      <div class="relative flex flex-1 flex-col items-center justify-center text-center" :style="pixelShift">
-        <p class="text-base text-gray-500 dark:text-gray-400">剩余总流量</p>
-        <p v-if="totalTraffic.hasData" class="mt-2 tabular-nums leading-none text-gray-900 dark:text-white">
-          <span class="text-[clamp(3.5rem,14vw,8rem)] font-light tracking-tight">{{ formatBytes(totalTraffic.remaining) }}</span>
-        </p>
-        <p v-else class="mt-2 text-4xl font-light text-gray-300 dark:text-gray-600">暂无数据</p>
-        <p v-if="totalTraffic.hasData" class="mt-3 text-base tabular-nums text-gray-400">
-          共 {{ formatBytes(totalTraffic.total) }} · 已用 {{ totalTraffic.percent.toFixed(1) }}%
-        </p>
-        <div v-if="totalTraffic.hasData" class="mt-6 h-2.5 w-full max-w-xl overflow-hidden rounded-full bg-emerald-100 dark:bg-emerald-500/15">
-          <div
-            class="h-full rounded-full transition-all duration-700"
-            :class="barColor(totalTraffic.percent)"
-            :style="{ width: Math.max(totalTraffic.percent, 1) + '%' }"
-          ></div>
-        </div>
-
-        <div class="mt-10 grid w-full max-w-xl grid-cols-3 gap-4">
-          <div>
-            <p class="text-xs text-gray-400">今日用量（估算）</p>
-            <p class="mt-1 text-2xl font-light tabular-nums text-gray-900 dark:text-white sm:text-3xl">{{ todayUsage !== null ? formatBytes(todayUsage) : '记录中' }}</p>
-          </div>
-          <div>
-            <p class="text-xs text-gray-400">近7天日均</p>
-            <p class="mt-1 text-2xl font-light tabular-nums text-gray-900 dark:text-white sm:text-3xl">{{ trend.avgDaily > 0 ? formatBytes(trend.avgDaily) : '记录中' }}</p>
-          </div>
-          <div>
-            <p class="text-xs text-gray-400">最近到期</p>
-            <p class="mt-1 text-2xl font-light tabular-nums sm:text-3xl" :class="nearestExpiry && nearestExpiry.days <= 7 ? 'text-amber-600 dark:text-amber-400' : 'text-gray-900 dark:text-white'">
-              {{ nearestExpiry ? (nearestExpiry.days < 0 ? '已过期' : `${nearestExpiry.days} 天`) : '—' }}
-            </p>
-          </div>
-        </div>
-      </div>
-
-      <div class="relative" :style="pixelShift">
-        <p class="flex items-center justify-center gap-2 text-center text-base" :class="statusLine.ok ? 'text-gray-500 dark:text-gray-400' : 'text-amber-600 dark:text-amber-400'">
-          <span class="h-2.5 w-2.5 shrink-0 rounded-full" :class="statusLine.ok ? 'bg-emerald-500' : 'bg-amber-500'"></span>
-          {{ statusLine.text }}
-        </p>
-        <p class="mt-2 text-center text-xs tabular-nums text-gray-400">
-          {{ updatedText || '等待首次更新' }} · 每 5 分钟自动刷新 · {{ wakeLockActive ? '防息屏已开启' : (wakeLockSupported ? '防息屏未开启' : '此浏览器不支持防息屏') }}
-        </p>
-      </div>
-    </div>
   </section>
 </template>

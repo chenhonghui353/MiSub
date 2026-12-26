@@ -149,29 +149,6 @@ const recordTodaySnapshot = async () => {
     }
 };
 
-// 常显模式定时刷新：静默拉最新流量/节点数并记快照
-const handleDisplayRefresh = async () => {
-    if (isRefreshing.value) return;
-    isRefreshing.value = true;
-    try {
-        await refreshAllSilent();
-        localStorage.setItem('misub_last_auto_refresh', String(Date.now()));
-        lastUpdated.value = Date.now();
-        // 快照最多每小时写一次，避免常显模式每 5 分钟刷新都写 KV
-        const now = new Date();
-        const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-        const todayEntry = trafficHistory.value.find((h) => h.date === todayKey);
-        const lastSnapshotAt = todayEntry?.updatedAt ? new Date(todayEntry.updatedAt).getTime() : 0;
-        if (Date.now() - lastSnapshotAt > 60 * 60 * 1000) {
-            await recordTodaySnapshot();
-        }
-    } catch (e) {
-        console.error('Dashboard: display refresh error', e);
-    } finally {
-        isRefreshing.value = false;
-    }
-};
-
 // --- 初始化與生命週期 ---
 const initializeState = async () => {
     console.log('Dashboard: initializeState started');
@@ -507,7 +484,6 @@ const handleSaveNode = () => {
       :last-updated="lastUpdated"
       :is-refreshing="isRefreshing"
       :region-distribution="regionDistribution"
-      @request-refresh="handleDisplayRefresh"
     />
 
     <!-- Dirty State Banner -->
