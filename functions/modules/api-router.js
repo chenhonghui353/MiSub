@@ -347,7 +347,7 @@ async function handleTrafficHistory(request, env) {
  * 节点地区分布：拉取各启用订阅的节点名，按地区关键词分类计数。
  * 结果缓存 KV 6 小时，?refresh=1 强制刷新。
  */
-const KV_KEY_REGION_CACHE = 'region_distribution_v2';
+const KV_KEY_REGION_CACHE = 'region_distribution_v3';
 const REGIONS = [
     ['香港', /香港|hong\s?kong|🇭🇰|\bHK\b/i],
     ['台湾', /台湾|台灣|taiwan|台北|🇹🇼|\bTW\b/i],
@@ -413,11 +413,22 @@ async function handleRegionDistribution(request, env) {
     const counts = {};
     let totalNodes = 0;
     const failed = [];
-    const addNames = (names) => {
+    const bySubscription = {};
+    const addNames = (names, subId = null) => {
+        const subCounts = subId ? {} : null;
         for (const name of names) {
             const region = classifyRegion(name);
             counts[region] = (counts[region] || 0) + 1;
+            if (subCounts) subCounts[region] = (subCounts[region] || 0) + 1;
             totalNodes++;
+        }
+        if (subId) {
+            bySubscription[subId] = {
+                regions: Object.entries(subCounts)
+                    .map(([name, count]) => ({ name, count }))
+                    .sort((a, b) => b.count - a.count),
+                totalNodes: names.length,
+            };
         }
     };
     await Promise.all(allSubs.filter((sub) => sub.enabled).map(async (sub) => {
@@ -435,15 +446,16 @@ async function handleRegionDistribution(request, env) {
                 new Promise((_, reject) => setTimeout(() => reject(new Error('Timeout')), 10000))
             ]);
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            addNames(extractNodeNames(await res.text()));
+            addNames(extractNodeNames(await res.text()), sub.id);
         } catch {
             failed.push(sub.name || '未命名订阅');
+            if (sub.id) bySubscription[sub.id] = { regions: [], totalNodes: 0, failed: true };
         }
     }));
     const regions = Object.entries(counts)
         .map(([name, count]) => ({ name, count }))
         .sort((a, b) => b.count - a.count);
-    const result = { regions, totalNodes, failed, cachedAt: Date.now() };
+    const result = { regions, totalNodes, failed, bySubscription, cachedAt: Date.now() };
     await env.MISUB_KV.put(KV_KEY_REGION_CACHE, JSON.stringify(result));
     return createJsonResponse({ success: true, ...result, fromCache: false });
 }

@@ -1,21 +1,25 @@
 <script setup>
-import { computed } from 'vue';
+import { computed, ref } from 'vue';
 
 const props = defineProps({
   misub: {
     type: Object,
     required: true
-  }
+  },
+  history: { type: Array, default: () => [] },
+  regionInfo: { type: Object, default: null }
 });
 
 const emit = defineEmits(['delete', 'change', 'update', 'edit', 'preview']);
 
+const showDetail = ref(false);
+
 const formatBytes = (bytes, decimals = 2) => {
-  if (!+bytes) return '0 B';
+  if (!+bytes || bytes <= 0) return '0 B';
   const k = 1024;
   const dm = decimals < 0 ? 0 : decimals;
   const sizes = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
+  const i = Math.min(Math.floor(Math.log(bytes) / Math.log(k)), sizes.length - 1);
   return `${parseFloat((bytes / Math.pow(k, i)).toFixed(dm))} ${sizes[i]}`;
 };
 
@@ -30,7 +34,7 @@ const trafficInfo = computed(() => {
     info.total >= REASONABLE_TRAFFIC_LIMIT_BYTES
   ) {
     return null;
-  }  
+  }
   const total = info.total;
   const used = info.download + info.upload;
   const percentage = total > 0 ? Math.min((used / total) * 100, 100) : 0;
@@ -38,6 +42,7 @@ const trafficInfo = computed(() => {
     used: formatBytes(used),
     total: formatBytes(total),
     remaining: formatBytes(Math.max(0, total - used)),
+    remainingBytes: Math.max(0, total - used),
     percentage: percentage,
   };
 });
@@ -53,7 +58,7 @@ const expiryInfo = computed(() => {
     const diffDays = Math.ceil((expiryDate - now) / (1000 * 60 * 60 * 24));
     if (diffDays > REASONABLE_EXPIRY_LIMIT_DAYS) {
         return null;
-    }  
+    }
     let style = 'text-gray-500 dark:text-gray-400';
     if (diffDays < 0) style = 'text-red-500 font-bold';
     else if (diffDays <= 7) style = 'text-yellow-500 font-semibold';
@@ -62,6 +67,89 @@ const expiryInfo = computed(() => {
         daysRemaining: diffDays < 0 ? '已过期' : (diffDays === 0 ? '今天到期' : `${diffDays} 天后`),
         style: style
     };
+});
+
+// 该订阅的每日用量（相邻快照作差，间隔多天取日均；用量回落视为流量重置，跳过）
+const dailyUsage = computed(() => {
+  const points = [...props.history]
+    .filter((h) => h.subs && h.subs[props.misub.id])
+    .sort((a, b) => a.date.localeCompare(b.date));
+  const daily = [];
+  for (let i = 1; i < points.length; i++) {
+    const diff = points[i].subs[props.misub.id].used - points[i - 1].subs[props.misub.id].used;
+    const gapDays = Math.max(1, Math.round((new Date(points[i].date) - new Date(points[i - 1].date)) / 86400000));
+    if (diff >= 0) {
+      daily.push({
+        date: points[i].date,
+        label: points[i].date.slice(5).replace('-', '/'),
+        bytes: diff / gapDays,
+        gapDays,
+      });
+    }
+  }
+  return daily;
+});
+
+const recentDaily = computed(() => dailyUsage.value.slice(-7));
+const lastDaily = computed(() => recentDaily.value[recentDaily.value.length - 1] || null);
+const avgDailyRecent = computed(() => {
+  if (!recentDaily.value.length) return 0;
+  const totalBytes = recentDaily.value.reduce((a, d) => a + d.bytes * d.gapDays, 0);
+  const totalDays = recentDaily.value.reduce((a, d) => a + d.gapDays, 0);
+  return totalDays ? totalBytes / totalDays : 0;
+});
+const maxDailyRecent = computed(() => Math.max(...recentDaily.value.map((d) => d.bytes), 1));
+
+// 迷你趋势线（viewBox 100x28）
+const spark = computed(() => {
+  const data = recentDaily.value;
+  if (!data.length) return null;
+  const max = Math.max(...data.map((d) => d.bytes), 1);
+  const coords = data.map((d, i) => {
+    const x = data.length === 1 ? 50 : 2 + (i / (data.length - 1)) * 96;
+    const y = 25 - (d.bytes / max) * 21;
+    return [x, y];
+  });
+  return {
+    points: coords.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' '),
+    area: `M${coords.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' L')} L${coords[coords.length - 1][0].toFixed(1)},28 L${coords[0][0].toFixed(1)},28 Z`,
+    last: coords[coords.length - 1],
+    single: data.length === 1,
+  };
+});
+
+// 耗尽预测（与概览页同口径：近 7 天窗口日均）
+const forecast = computed(() => {
+  const points = [...props.history]
+    .filter((h) => h.subs && h.subs[props.misub.id])
+    .sort((a, b) => a.date.localeCompare(b.date));
+  if (points.length < 2 || !trafficInfo.value) return null;
+  const last = points[points.length - 1];
+  const cutoff = new Date(last.date).getTime() - 7 * 86400000;
+  const first = points.find((h) => new Date(h.date).getTime() >= cutoff) || points[0];
+  if (first.date === last.date) return null;
+  const spanDays = Math.max(1, Math.round((new Date(last.date) - new Date(first.date)) / 86400000));
+  const usedDiff = last.subs[props.misub.id].used - first.subs[props.misub.id].used;
+  const avgDaily = usedDiff > 0 ? usedDiff / spanDays : 0;
+  const remaining = trafficInfo.value.remainingBytes;
+  const estDays = avgDaily > 0 ? Math.floor(remaining / avgDaily) : null;
+  const estDate = estDays !== null
+    ? new Date(Date.now() + estDays * 86400000).toLocaleDateString('zh-CN', { month: 'numeric', day: 'numeric' })
+    : null;
+  return { avgDaily, remaining, estDays, estDate };
+});
+
+// 该订阅的节点地区分布
+const regionRows = computed(() => {
+  const regions = props.regionInfo?.regions || [];
+  if (!regions.length) return [];
+  const max = Math.max(...regions.map((r) => r.count), 1);
+  const total = props.regionInfo.totalNodes || regions.reduce((a, r) => a + r.count, 0);
+  return regions.map((r) => ({
+    ...r,
+    width: Math.max(3, (r.count / max) * 100),
+    percent: total ? Math.round((r.count / total) * 100) : 0,
+  }));
 });
 </script>
 
@@ -116,6 +204,74 @@ const expiryInfo = computed(() => {
     <div v-else class="mt-2 grow">
       <p class="text-3xl font-light tracking-tight text-gray-300 dark:text-gray-600">—</p>
       <p class="mt-3 text-sm text-gray-400">暂无流量信息，点刷新获取</p>
+    </div>
+
+    <!-- 近 7 天迷你趋势 + 详情开关 -->
+    <button
+      @click="showDetail = !showDetail"
+      class="mt-4 flex w-full items-center gap-3 rounded-2xl bg-gray-50 px-3 py-2 text-left transition-colors hover:bg-gray-100 dark:bg-white/5 dark:hover:bg-white/10"
+      :title="showDetail ? '收起详情' : '展开单机场详情'"
+    >
+      <span class="shrink-0">
+        <span class="block text-[11px] text-gray-400">近7天用量</span>
+        <span class="block text-xs tabular-nums text-gray-600 dark:text-gray-300">
+          {{ lastDaily ? `日均 ${formatBytes(avgDailyRecent)}` : '数据记录中' }}
+        </span>
+      </span>
+      <svg v-if="spark" viewBox="0 0 100 28" preserveAspectRatio="none" class="h-7 min-w-0 flex-1">
+        <path v-if="!spark.single" :d="spark.area" class="fill-emerald-500/15" />
+        <polyline v-if="!spark.single" :points="spark.points" fill="none" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" class="stroke-emerald-500" vector-effect="non-scaling-stroke" />
+        <circle :cx="spark.last[0]" :cy="spark.last[1]" r="2.2" class="fill-emerald-500" />
+      </svg>
+      <span v-else class="min-w-0 flex-1 border-t border-dashed border-gray-200 dark:border-white/10"></span>
+      <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300" :class="{ 'rotate-180': showDetail }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" />
+      </svg>
+    </button>
+
+    <!-- 单机场详情 -->
+    <div v-if="showDetail" class="mt-3 space-y-4 rounded-2xl px-3 py-3 ring-1 ring-gray-100 dark:ring-white/5">
+      <div>
+        <p class="mb-2 text-xs font-medium text-gray-500 dark:text-gray-400">每日用量</p>
+        <div v-if="recentDaily.length" class="space-y-1.5">
+          <div v-for="day in recentDaily" :key="day.date" class="flex items-center gap-2 text-xs">
+            <span class="w-10 shrink-0 tabular-nums text-gray-400">{{ day.label }}</span>
+            <div class="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-emerald-100 dark:bg-emerald-500/15">
+              <div class="h-full rounded-full bg-emerald-500" :style="{ width: Math.max(2, (day.bytes / maxDailyRecent) * 100) + '%' }"></div>
+            </div>
+            <span class="w-20 shrink-0 text-right tabular-nums text-gray-600 dark:text-gray-300">{{ formatBytes(day.bytes) }}</span>
+          </div>
+          <p v-if="recentDaily.some((d) => d.gapDays > 1)" class="pt-1 text-[11px] text-gray-400">间隔多天的已取日均</p>
+        </div>
+        <p v-else class="text-xs text-gray-400">快照攒够两天后这里会显示每日用量，明天起就能看到第一条。</p>
+      </div>
+
+      <div>
+        <p class="mb-1 text-xs font-medium text-gray-500 dark:text-gray-400">流量耗尽预测</p>
+        <p v-if="forecast && forecast.estDays !== null" class="text-xs tabular-nums" :class="forecast.estDays <= 3 ? 'text-red-500' : forecast.estDays <= 7 ? 'text-amber-600 dark:text-amber-400' : 'text-gray-600 dark:text-gray-300'">
+          日均 {{ formatBytes(forecast.avgDaily) }} · 剩余 {{ formatBytes(forecast.remaining) }} · 约 {{ forecast.estDays }} 天后耗尽（{{ forecast.estDate }}）
+        </p>
+        <p v-else-if="forecast" class="text-xs text-gray-400">近期无用量，暂时不用担心耗尽。</p>
+        <p v-else class="text-xs text-gray-400">数据记录中，攒够两天快照后开始预测。</p>
+      </div>
+
+      <div>
+        <p class="mb-2 text-xs font-medium text-gray-500 dark:text-gray-400">
+          节点地区分布<span v-if="regionInfo?.totalNodes" class="ml-1 tabular-nums text-gray-400">共 {{ regionInfo.totalNodes }} 个</span>
+        </p>
+        <div v-if="regionRows.length" class="space-y-1.5">
+          <div v-for="row in regionRows" :key="row.name" class="flex items-center gap-2 text-xs">
+            <span class="w-14 shrink-0 truncate text-gray-500 dark:text-gray-400">{{ row.name }}</span>
+            <div class="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-teal-100 dark:bg-teal-500/15">
+              <div class="h-full rounded-full bg-teal-500" :style="{ width: row.width + '%' }"></div>
+            </div>
+            <span class="w-16 shrink-0 text-right tabular-nums text-gray-600 dark:text-gray-300">{{ row.count }} · {{ row.percent }}%</span>
+          </div>
+        </div>
+        <p v-else-if="regionInfo?.failed" class="text-xs text-amber-600 dark:text-amber-400">这次地区统计拉取失败，稍后刷新页面会重试。</p>
+        <p v-else-if="!misub.enabled" class="text-xs text-gray-400">订阅已停用，启用后会统计地区分布。</p>
+        <p v-else class="text-xs text-gray-400">地区统计中…</p>
+      </div>
     </div>
 
     <!-- 底栏：开关 / 到期 / 节点数 / 刷新 -->

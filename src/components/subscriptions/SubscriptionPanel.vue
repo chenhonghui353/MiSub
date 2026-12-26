@@ -10,6 +10,8 @@ const props = defineProps({
   totalPages: Number,
   isSorting: Boolean,
   sortMode: { type: String, default: 'default' },
+  history: { type: Array, default: () => [] },
+  regionDistribution: { type: Object, default: null },
 });
 
 const emit = defineEmits(['add', 'delete', 'changePage', 'updateNodeCount', 'edit', 'toggleSort', 'markDirty', 'preview', 'deleteAll', 'refreshAll', 'reorder', 'updateSort']);
@@ -110,6 +112,8 @@ onUnmounted(() => {
           <div class="cursor-move">
               <Card
                   :misub="subscription"
+                  :history="history"
+                  :region-info="regionDistribution?.bySubscription?.[subscription.id] || null"
                   @delete="handleDelete(subscription.id)"
                   @change="handleSortEnd"
                   @update="handleUpdate(subscription.id)"
@@ -127,6 +131,8 @@ onUnmounted(() => {
           >   
               <Card
                   :misub="subscription"
+                  :history="history"
+                  :region-info="regionDistribution?.bySubscription?.[subscription.id] || null"
                   @delete="handleDelete(subscription.id)"
                   @change="handleSortEnd"
                   @update="handleUpdate(subscription.id)"

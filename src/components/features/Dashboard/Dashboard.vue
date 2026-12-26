@@ -517,6 +517,8 @@ const handleSaveNode = () => {
           :total-pages="subsTotalPages"
           :is-sorting="isSortingSubs"
           :sort-mode="sortMode"
+          :history="trafficHistory"
+          :region-distribution="regionDistribution"
           @update-sort="setSortMode"
           @add="handleAddSubscription"
           @delete="handleDeleteSubscriptionWithCleanup"
