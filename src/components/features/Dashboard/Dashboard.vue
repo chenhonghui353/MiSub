@@ -127,6 +127,51 @@ const previewSubscriptionUrl = ref('');
 const previewProfileName = ref('');
 const previewProfileName_ = ref(''); // fix potential unused var or re-usage
 
+// 记录今日流量快照（趋势图数据，含各订阅明细）
+const recordTodaySnapshot = async () => {
+    const REASONABLE_LIMIT = 10 * 1024 ** 5;
+    let totalUsed = 0, total = 0;
+    const subsSnapshot = {};
+    for (const sub of subscriptions.value) {
+        const info = sub.userInfo;
+        if (sub.enabled && info && info.total > 0 && info.total < REASONABLE_LIMIT) {
+            const used = (info.upload || 0) + (info.download || 0);
+            totalUsed += used;
+            total += info.total;
+            subsSnapshot[sub.id] = { name: sub.name || '', used, total: info.total };
+        }
+    }
+    if (total > 0) {
+        const history = await recordTrafficSnapshot({
+            totalUsed, total, remaining: Math.max(0, total - totalUsed), subs: subsSnapshot
+        });
+        if (history) trafficHistory.value = history;
+    }
+};
+
+// 常显模式定时刷新：静默拉最新流量/节点数并记快照
+const handleDisplayRefresh = async () => {
+    if (isRefreshing.value) return;
+    isRefreshing.value = true;
+    try {
+        await refreshAllSilent();
+        localStorage.setItem('misub_last_auto_refresh', String(Date.now()));
+        lastUpdated.value = Date.now();
+        // 快照最多每小时写一次，避免常显模式每 5 分钟刷新都写 KV
+        const now = new Date();
+        const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+        const todayEntry = trafficHistory.value.find((h) => h.date === todayKey);
+        const lastSnapshotAt = todayEntry?.updatedAt ? new Date(todayEntry.updatedAt).getTime() : 0;
+        if (Date.now() - lastSnapshotAt > 60 * 60 * 1000) {
+            await recordTodaySnapshot();
+        }
+    } catch (e) {
+        console.error('Dashboard: display refresh error', e);
+    } finally {
+        isRefreshing.value = false;
+    }
+};
+
 // --- 初始化與生命週期 ---
 const initializeState = async () => {
     console.log('Dashboard: initializeState started');
@@ -147,25 +192,7 @@ const initializeState = async () => {
                 await refreshAllSilent();
                 localStorage.setItem('misub_last_auto_refresh', String(Date.now()));
                 lastUpdated.value = Date.now();
-                // 记录今日流量快照（趋势图数据）
-                const REASONABLE_LIMIT = 10 * 1024 ** 5;
-                let totalUsed = 0, total = 0;
-                const subsSnapshot = {};
-                for (const sub of subscriptions.value) {
-                    const info = sub.userInfo;
-                    if (sub.enabled && info && info.total > 0 && info.total < REASONABLE_LIMIT) {
-                        const used = (info.upload || 0) + (info.download || 0);
-                        totalUsed += used;
-                        total += info.total;
-                        subsSnapshot[sub.id] = { name: sub.name || '', used, total: info.total };
-                    }
-                }
-                if (total > 0) {
-                    const history = await recordTrafficSnapshot({
-                        totalUsed, total, remaining: Math.max(0, total - totalUsed), subs: subsSnapshot
-                    });
-                    if (history) trafficHistory.value = history;
-                }
+                await recordTodaySnapshot();
             } finally {
                 isRefreshing.value = false;
             }
@@ -480,6 +507,7 @@ const handleSaveNode = () => {
       :last-updated="lastUpdated"
       :is-refreshing="isRefreshing"
       :region-distribution="regionDistribution"
+      @request-refresh="handleDisplayRefresh"
     />
 
     <!-- Dirty State Banner -->
