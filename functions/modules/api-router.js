@@ -383,7 +383,7 @@ async function handleBriefingSummary(request, env) {
     const last = sorted[sorted.length - 1];
     const prev = sorted[sorted.length - 2];
     const gapDays = Math.max(1, Math.round((new Date(last.date) - new Date(prev.date)) / 86400000));
-    const GB = 1000 ** 3;
+    const GB = 1024 ** 3;
     const usedGB = (last.totalUsed - prev.totalUsed) / gapDays / GB;
     if (!(usedGB >= 0)) {
         return createJsonResponse({ success: true, text: 'MiSub 流量数据记录中，暂时算不出昨日用量。' });

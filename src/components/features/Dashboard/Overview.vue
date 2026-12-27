@@ -17,9 +17,9 @@ const REASONABLE_LIMIT = 10 * 1024 ** 5; // 10 PB，超过视为无限流量不�
 const formatBytes = (bytes) => {
   if (!bytes || bytes <= 0) return '0 B';
   const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
-  let i = Math.min(Math.floor(Math.log(bytes) / Math.log(1000)), units.length - 1);
-  let value = bytes / 1000 ** i;
-  if (value >= 999.9995 && i < units.length - 1) { value /= 1000; i += 1; }
+  let i = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
+  let value = bytes / 1024 ** i;
+  if (value >= 999.9995 && i < units.length - 1) { value /= 1024; i += 1; }
   return i === 0 ? `${Math.round(value)} B` : `${value.toFixed(3)} ${units[i]}`;
 };
 

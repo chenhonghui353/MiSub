@@ -202,7 +202,7 @@ async function checkAndNotify(sub, settings, env) {
             if (!sub.lastNotifiedTraffic || (now - sub.lastNotifiedTraffic > ONE_DAY_MS)) {
                 const formatBytes = (bytes) => {
                     if (!+bytes) return '0 B';
-                    const k = 1000;
+                    const k = 1024;
                     const sizes = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
                     let i = Math.min(Math.floor(Math.log(bytes) / Math.log(k)), sizes.length - 1);
                     let value = bytes / Math.pow(k, i);
