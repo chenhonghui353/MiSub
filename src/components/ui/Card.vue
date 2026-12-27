@@ -15,13 +15,14 @@ const emit = defineEmits(['delete', 'change', 'update', 'edit', 'preview']);
 
 const showDetail = ref(false);
 
-const formatBytes = (bytes, decimals = 2) => {
+const formatBytes = (bytes, decimals = 3) => {
   if (!+bytes || bytes <= 0) return '0 B';
-  const k = 1024;
+  const k = 1000;
   const dm = decimals < 0 ? 0 : decimals;
   const sizes = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
-  const i = Math.min(Math.floor(Math.log(bytes) / Math.log(k)), sizes.length - 1);
-  const value = bytes / Math.pow(k, i);
+  let i = Math.min(Math.floor(Math.log(bytes) / Math.log(k)), sizes.length - 1);
+  let value = bytes / Math.pow(k, i);
+  if (value >= 999.9995 && i < sizes.length - 1) { value /= k; i += 1; }
   return i === 0 ? `${Math.round(value)} B` : `${value.toFixed(dm)} ${sizes[i]}`;
 };
 

@@ -9,14 +9,15 @@
  * @param {number} decimals - 小数位数
  * @returns {string} 格式化后的字符串
  */
-export function formatBytes(bytes, decimals = 2) {
+export function formatBytes(bytes, decimals = 3) {
     if (!+bytes || bytes < 0) return '0 B';
-    const k = 1024;
+    const k = 1000;
     const dm = decimals < 0 ? 0 : decimals;
     const sizes = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
+    let i = Math.min(Math.floor(Math.log(bytes) / Math.log(k)), sizes.length - 1);
     if (i < 0) return '0 B';
-    const value = bytes / Math.pow(k, i);
+    let value = bytes / Math.pow(k, i);
+    if (value >= 999.9995 && i < sizes.length - 1) { value /= k; i += 1; }
     return i === 0 ? `${Math.round(value)} B` : `${value.toFixed(dm)} ${sizes[i]}`;
 }
 

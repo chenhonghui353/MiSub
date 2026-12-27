@@ -383,7 +383,7 @@ async function handleBriefingSummary(request, env) {
     const last = sorted[sorted.length - 1];
     const prev = sorted[sorted.length - 2];
     const gapDays = Math.max(1, Math.round((new Date(last.date) - new Date(prev.date)) / 86400000));
-    const GB = 1024 ** 3;
+    const GB = 1000 ** 3;
     const usedGB = (last.totalUsed - prev.totalUsed) / gapDays / GB;
     if (!(usedGB >= 0)) {
         return createJsonResponse({ success: true, text: 'MiSub 流量数据记录中，暂时算不出昨日用量。' });
@@ -393,9 +393,9 @@ async function handleBriefingSummary(request, env) {
             const before = prev.subs?.[id];
             if (!before) return null;
             const gb = (cur.used - before.used) / gapDays / GB;
-            return gb > 0 ? { name: cur.name || '未命名订阅', gb: Math.round(gb * 100) / 100 } : null;
+            return gb > 0 ? { name: cur.name || '未命名订阅', gb: Math.round(gb * 1000) / 1000 } : null;
         })
-        .filter((row) => row && row.gb >= 0.01)
+        .filter((row) => row && row.gb >= 0.001)
         .sort((a, b) => b.gb - a.gb);
     // 今天凌晨记的快照与昨天作差才是昨日用量；今天白天更新的只能算最近一天
     const lastUpdatedHour = last.updatedAt
@@ -403,13 +403,13 @@ async function handleBriefingSummary(request, env) {
         : 0;
     const label = last.date === today && lastUpdatedHour < 12 ? '昨天' : '最近一天';
     const remainingGB = Math.round(last.remaining / GB);
-    const lines = ranking.map((row, i) => `${i + 1}. ${row.name} ${row.gb.toFixed(2)} GB`);
-    const text = `${label}用了 ${usedGB.toFixed(2)} GB，剩余 ${remainingGB.toLocaleString('en-US')} GB，流量排行：`
+    const lines = ranking.map((row, i) => `${i + 1}. ${row.name} ${row.gb.toFixed(3)} GB`);
+    const text = `${label}用了 ${usedGB.toFixed(3)} GB，剩余 ${remainingGB.toLocaleString('en-US')} GB，流量排行：`
         + (lines.length ? `\n${lines.join('\n')}` : '暂无');
     return createJsonResponse({
         success: true,
         label,
-        usedGB: Math.round(usedGB * 100) / 100,
+        usedGB: Math.round(usedGB * 1000) / 1000,
         remainingGB,
         ranking,
         snapshotDate: last.date,

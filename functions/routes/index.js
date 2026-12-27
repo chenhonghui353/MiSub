@@ -202,10 +202,12 @@ async function checkAndNotify(sub, settings, env) {
             if (!sub.lastNotifiedTraffic || (now - sub.lastNotifiedTraffic > ONE_DAY_MS)) {
                 const formatBytes = (bytes) => {
                     if (!+bytes) return '0 B';
-                    const k = 1024;
-                    const sizes = ['B', 'KB', 'MB', 'GB', 'TB'];
-                    const i = Math.floor(Math.log(bytes) / Math.log(k));
-                    return `${parseFloat((bytes / Math.pow(k, i)).toFixed(2))} ${sizes[i]}`;
+                    const k = 1000;
+                    const sizes = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
+                    let i = Math.min(Math.floor(Math.log(bytes) / Math.log(k)), sizes.length - 1);
+                    let value = bytes / Math.pow(k, i);
+                    if (value >= 999.9995 && i < sizes.length - 1) { value /= k; i += 1; }
+                    return i === 0 ? `${Math.round(value)} B` : `${value.toFixed(3)} ${sizes[i]}`;
                 };
 
                 const message = `📈 *流量预警提醒* 📈
