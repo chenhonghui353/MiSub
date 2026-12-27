@@ -521,7 +521,6 @@ const setOverviewMode = (mode) => {
 // 概览布局自定义：折叠项排序/隐藏 + 流量大数字优先看已用还是剩余（存 localStorage）
 const SECTION_DEFS = [
   { key: 'usage', label: '各订阅流量使用率' },
-  { key: 'pool', label: '流量池构成' },
   { key: 'nodes', label: '节点分布（按订阅）' },
   { key: 'trend', label: '每日流量用量' },
   { key: 'compare', label: '用量环比' },
@@ -595,7 +594,6 @@ const sectionSummaries = computed(() => ({
   forecast: forecasts.value.length && forecasts.value[0].estDate
     ? `${forecasts.value[0].name} 预计 ${forecasts.value[0].estDate} 耗尽`
     : '数据记录中',
-  pool: poolDonut.value.segments.length ? `${poolDonut.value.segments[0].name}占 ${poolDonut.value.segments[0].percent.toFixed(0)}%` : '',
   region: regionRows.value.length
     ? `${regionRows.value[0].name}最多 · 共 ${props.regionDistribution.totalNodes} 个`
     : (props.regionDistribution ? '暂无数据' : '统计中…'),
@@ -604,31 +602,6 @@ const sectionSummaries = computed(() => ({
 const barColor = (percent) =>
   percent >= 95 ? 'bg-red-500' : percent >= 80 ? 'bg-amber-500' : 'bg-emerald-500';
 
-
-// 流量池构成：各订阅剩余流量占比圆环
-const POOL_COLORS = ['#0f766e', '#14b8a6', '#2dd4bf', '#38bdf8', '#818cf8', '#94a3b8', '#cbd5e1', '#5eead4'];
-const poolDonut = computed(() => {
-  const items = trafficSubs.value
-    .map(({ sub, traffic }) => ({ name: sub.name || '未命名订阅', remaining: Math.max(0, traffic.total - traffic.used) }))
-    .filter((x) => x.remaining > 0)
-    .sort((a, b) => b.remaining - a.remaining);
-  const total = items.reduce((a, x) => a + x.remaining, 0);
-  const C = 2 * Math.PI * 42;
-  let offset = 0;
-  const segments = items.map((item, i) => {
-    const fraction = total > 0 ? item.remaining / total : 0;
-    const seg = {
-      ...item,
-      color: POOL_COLORS[i % POOL_COLORS.length],
-      dash: `${Math.max(0, fraction * C - 2)} ${C}`,
-      offset: -offset * C,
-      percent: fraction * 100,
-    };
-    offset += fraction;
-    return seg;
-  });
-  return { segments, total };
-});
 
 // 总流量大数字滚动动画
 const animatedBytes = ref(0);
@@ -872,44 +845,6 @@ const donut = computed(() => {
           </div>
         </div>
         <p v-else class="mt-4 text-sm text-gray-400">暂无数据</p>
-        </div>
-      </div>
-      <div v-show="!isSectionHidden('pool')" :style="{ order: sectionOrderIndex('pool') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
-        <button class="flex w-full items-center gap-3 px-5 py-4 text-left sm:px-6" @click="toggleSection('pool')">
-          <span class="text-[15px] font-semibold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">流量池构成</span>
-          <span class="ml-auto truncate text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.pool }}</span>
-          <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.pool }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
-        </button>
-        <div v-show="isDashboard || openSections.pool" class="px-5 pb-5 sm:px-6">
-          <div v-if="poolDonut.segments.length" class="mt-2 flex items-center gap-5">
-            <div class="relative shrink-0">
-              <svg width="124" height="124" viewBox="0 0 112 112" class="-rotate-90">
-                <circle cx="56" cy="56" r="42" fill="none" stroke-width="12" class="stroke-gray-100 dark:stroke-gray-800" />
-                <circle
-                  v-for="seg in poolDonut.segments"
-                  :key="seg.name"
-                  cx="56" cy="56" r="42" fill="none" stroke-width="12"
-                  :stroke="seg.color"
-                  :stroke-dasharray="seg.dash"
-                  :stroke-dashoffset="seg.offset"
-                >
-                  <title>{{ seg.name }}：剩余 {{ formatBytes(seg.remaining) }}（{{ seg.percent.toFixed(1) }}%）</title>
-                </circle>
-              </svg>
-              <div class="absolute inset-0 flex flex-col items-center justify-center px-3 text-center">
-                <span class="text-base font-bold tabular-nums leading-tight text-gray-900 dark:text-white">{{ formatBytes(poolDonut.total) }}</span>
-                <span class="mt-0.5 text-[11px] text-gray-400">总剩余</span>
-              </div>
-            </div>
-            <ul class="min-w-0 flex-1 space-y-1.5 text-sm">
-              <li v-for="seg in poolDonut.segments" :key="seg.name" class="flex items-center gap-2">
-                <span class="h-2.5 w-2.5 shrink-0 rounded-[3px]" :style="{ background: seg.color }"></span>
-                <span class="truncate text-gray-600 dark:text-gray-300">{{ seg.name }}</span>
-                <span class="ml-auto shrink-0 tabular-nums text-gray-400"><span class="font-semibold text-gray-700 dark:text-gray-200">{{ formatBytes(seg.remaining) }}</span> · {{ seg.percent.toFixed(1) }}%</span>
-              </li>
-            </ul>
-          </div>
-          <p v-else class="text-sm text-gray-400">暂无流量数据</p>
         </div>
       </div>
       <div v-show="!isSectionHidden('nodes')" :style="{ order: sectionOrderIndex('nodes') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
