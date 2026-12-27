@@ -2,7 +2,10 @@ import { describe, expect, it } from 'vitest';
 import {
   aggregatePeriodUsage,
   beijingParts,
+  cleanupLegacyKvCache,
   recordHourlyTrafficSnapshot,
+  trimDailyTrafficHistory,
+  trimHourlyTrafficEntries,
 } from '../../functions/modules/traffic-history.js';
 
 const beijingTimestamp = (date, hour, minute = 10) => {
@@ -85,5 +88,38 @@ describe('traffic period usage', () => {
 
     expect(entries).toHaveLength(1);
     expect(entries[0]).toMatchObject({ date: '2026-12-27', hour: 22, totalUsed: 150 });
+  });
+
+  it('keeps only the latest 30 calendar days of daily history', () => {
+    const history = Array.from({ length: 40 }, (_, index) => {
+      const date = new Date(Date.UTC(2026, 10, 18 + index));
+      return { date: date.toISOString().slice(0, 10), totalUsed: index };
+    });
+
+    const trimmed = trimDailyTrafficHistory(history, '2026-12-27');
+
+    expect(trimmed).toHaveLength(30);
+    expect(trimmed[0].date).toBe('2026-11-28');
+    expect(trimmed.at(-1).date).toBe('2026-12-27');
+  });
+
+  it('keeps only the latest 30 days of hourly history', () => {
+    const now = beijingTimestamp('2026-12-27', 22, 10);
+    const entries = [
+      { ts: now - 31 * 24 * 60 * 60 * 1000, totalUsed: 1 },
+      { ts: now - 30 * 24 * 60 * 60 * 1000, totalUsed: 2 },
+      { ts: now, totalUsed: 3 },
+    ];
+
+    expect(trimHourlyTrafficEntries(entries, now).map((entry) => entry.totalUsed)).toEqual([2, 3]);
+  });
+
+  it('deletes legacy region distribution caches', async () => {
+    const deleted = [];
+    await cleanupLegacyKvCache({
+      MISUB_KV: { delete: async (key) => deleted.push(key) },
+    });
+
+    expect(deleted).toEqual(['region_distribution_v1', 'region_distribution_v2']);
   });
 });

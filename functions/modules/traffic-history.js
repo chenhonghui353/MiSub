@@ -7,11 +7,13 @@
 
 export const KV_KEY_TRAFFIC_HISTORY = 'traffic_history_v1';
 export const KV_KEY_TRAFFIC_HOURLY = 'traffic_hourly_v1';
+export const LEGACY_KV_CACHE_KEYS = ['region_distribution_v1', 'region_distribution_v2'];
 
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 const BEIJING_OFFSET_MS = 8 * HOUR_MS;
-const HOURLY_RETENTION_MS = 35 * DAY_MS;
+export const TRAFFIC_RETENTION_DAYS = 30;
+const HOURLY_RETENTION_MS = TRAFFIC_RETENTION_DAYS * DAY_MS;
 const MAX_ALLOCATION_INTERVAL_MS = 4 * HOUR_MS;
 
 export const PERIOD_BUCKETS = [
@@ -44,6 +46,26 @@ function addDaysToDateKey(dateKey, days) {
 
 function beijingDateStartTimestamp(dateKey) {
   return dateKeyToUtcMidnight(dateKey) - BEIJING_OFFSET_MS;
+}
+
+export function trimDailyTrafficHistory(history = [], referenceDate = beijingParts().date) {
+  const cutoffDate = addDaysToDateKey(referenceDate, -(TRAFFIC_RETENTION_DAYS - 1));
+  return (Array.isArray(history) ? history : [])
+    .filter((entry) => typeof entry?.date === 'string' && entry.date >= cutoffDate && entry.date <= referenceDate)
+    .sort((a, b) => a.date.localeCompare(b.date))
+    .slice(-TRAFFIC_RETENTION_DAYS);
+}
+
+export function trimHourlyTrafficEntries(entries = [], referenceTimestamp = Date.now()) {
+  const cutoff = referenceTimestamp - HOURLY_RETENTION_MS;
+  return (Array.isArray(entries) ? entries : [])
+    .filter((entry) => Number.isFinite(Number(entry?.ts)) && Number(entry.ts) >= cutoff)
+    .sort((a, b) => Number(a.ts) - Number(b.ts));
+}
+
+export async function cleanupLegacyKvCache(env) {
+  if (!env?.MISUB_KV) return;
+  await Promise.allSettled(LEGACY_KV_CACHE_KEYS.map((key) => env.MISUB_KV.delete(key)));
 }
 
 export function sanitizeTrafficSubs(subs) {
@@ -86,8 +108,7 @@ export async function recordHourlyTrafficSnapshot(env, snapshot) {
   if (index >= 0) entries[index] = entry;
   else entries.push(entry);
 
-  entries.sort((a, b) => a.ts - b.ts);
-  const trimmed = entries.filter((item) => item.ts >= timestamp - HOURLY_RETENTION_MS);
+  const trimmed = trimHourlyTrafficEntries(entries, timestamp);
   await env.MISUB_KV.put(KV_KEY_TRAFFIC_HOURLY, JSON.stringify(trimmed));
   return trimmed;
 }

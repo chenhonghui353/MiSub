@@ -8,7 +8,9 @@ import { KV_KEY_SUBS, KV_KEY_SETTINGS, DEFAULT_SETTINGS, SYSTEM_CONSTANTS } from
 import {
     KV_KEY_TRAFFIC_HISTORY,
     beijingParts,
+    cleanupLegacyKvCache,
     recordHourlyTrafficSnapshot,
+    trimDailyTrafficHistory,
 } from './traffic-history.js';
 
 /**
@@ -414,8 +416,11 @@ export async function handleCronTrigger(env) {
                 const entry = { date, totalUsed, total, remaining, subs, updatedAt: new Date(timestamp).toISOString() };
                 const idx = history.findIndex((h) => h.date === date);
                 if (idx >= 0) history[idx] = entry; else history.push(entry);
-                history.sort((a, b) => a.date.localeCompare(b.date));
-                await env.MISUB_KV.put(KV_KEY_TRAFFIC_HISTORY, JSON.stringify(history.slice(-90)));
+                await env.MISUB_KV.put(
+                    KV_KEY_TRAFFIC_HISTORY,
+                    JSON.stringify(trimDailyTrafficHistory(history, date)),
+                );
+                await cleanupLegacyKvCache(env);
                 await recordHourlyTrafficSnapshot(env, {
                     timestamp,
                     totalUsed,

@@ -13,8 +13,11 @@ import {
     KV_KEY_TRAFFIC_HOURLY,
     aggregatePeriodUsage,
     beijingParts,
+    cleanupLegacyKvCache,
     recordHourlyTrafficSnapshot,
     sanitizeTrafficSubs,
+    trimDailyTrafficHistory,
+    trimHourlyTrafficEntries,
 } from './traffic-history.js';
 import {
     handleSubscriptionNodesRequest
@@ -325,8 +328,8 @@ async function handleTrafficHistory(request, env) {
         ]);
         return createJsonResponse({
             success: true,
-            history: history || [],
-            periodUsage: aggregatePeriodUsage(hourly || []),
+            history: trimDailyTrafficHistory(history || []),
+            periodUsage: aggregatePeriodUsage(trimHourlyTrafficEntries(hourly || [])),
         });
     }
     if (request.method === 'POST') {
@@ -346,8 +349,7 @@ async function handleTrafficHistory(request, env) {
         const entry = { date, totalUsed, total, remaining, subs, updatedAt: new Date(timestamp).toISOString() };
         const idx = history.findIndex((h) => h.date === date);
         if (idx >= 0) history[idx] = entry; else history.push(entry);
-        history.sort((a, b) => a.date.localeCompare(b.date));
-        const trimmed = history.slice(-90);
+        const trimmed = trimDailyTrafficHistory(history, date);
         await env.MISUB_KV.put(KV_KEY_TRAFFIC_HISTORY, JSON.stringify(trimmed));
         const hourly = await recordHourlyTrafficSnapshot(env, {
             timestamp,
@@ -393,7 +395,7 @@ async function handleBriefingSummary(request, env) {
         return createJsonResponse({ success: false, message: 'KV 未配置' }, 400);
     }
     const history = (await env.MISUB_KV.get(KV_KEY_TRAFFIC_HISTORY, 'json')) || [];
-    const sorted = [...history].sort((a, b) => a.date.localeCompare(b.date));
+    const sorted = trimDailyTrafficHistory(history);
     if (sorted.length < 2) {
         return createJsonResponse({ success: true, text: 'MiSub 流量数据记录中，暂时算不出昨日用量。' });
     }
@@ -549,5 +551,6 @@ async function handleRegionDistribution(request, env) {
         .sort((a, b) => b.count - a.count);
     const result = { regions, totalNodes, failed, bySubscription, cachedAt: Date.now() };
     await env.MISUB_KV.put(KV_KEY_REGION_CACHE, JSON.stringify(result));
+    await cleanupLegacyKvCache(env);
     return createJsonResponse({ success: true, ...result, fromCache: false });
 }

@@ -356,7 +356,7 @@ const anomalyDates = computed(() => {
   return new Set(daily.filter((d) => d.bytes > median * 3).map((d) => d.date));
 });
 
-// 用量环比：日（最近一天 vs 前一天）/ 周（近7天 vs 前7天）/ 月（近30天 vs 前30天）
+// 用量环比：日（最近一天 vs 前一天）/ 周（近7天 vs 前7天）；每日记录只保留30天，不再做月环比
 // 间隔多天的快照差按天均摊到每一天，再按日历窗口求和；上期覆盖不足一半时只报本期、不算百分比
 const comparisons = computed(() => {
   const points = [...props.history].sort((a, b) => a.date.localeCompare(b.date));
@@ -389,7 +389,6 @@ const comparisons = computed(() => {
   const defs = [
     { key: 'day', label: '日环比', curLabel: '最近一天', prevLabel: '前一天', days: 1 },
     { key: 'week', label: '周环比', curLabel: '近 7 天', prevLabel: '前 7 天', days: 7 },
-    { key: 'month', label: '月环比', curLabel: '近 30 天', prevLabel: '前 30 天', days: 30 },
   ];
   return defs.map((def) => {
     const cur = sumWindow(0, def.days);
@@ -437,24 +436,27 @@ const formatPeriodRecordTime = (timestamp) => {
   }).format(new Date(timestamp));
 };
 
-// 流量日历热力图：近 13 周，一格一天
+// 流量日历热力图：近 30 天，一格一天
 const heatmap = computed(() => {
   const byDate = new Map(dailySeries.value.map((d) => [d.date, d.bytes]));
   const max = Math.max(...dailySeries.value.map((d) => d.bytes), 1);
   const today = new Date();
   today.setHours(0, 0, 0, 0);
-  // 从 12 周前的周一开始，共 13 列
-  const start = new Date(today);
-  start.setDate(start.getDate() - ((start.getDay() + 6) % 7) - 12 * 7);
+  const earliest = new Date(today);
+  earliest.setDate(earliest.getDate() - 29);
+  // 从近30天第一天所在周的周一开始对齐
+  const start = new Date(earliest);
+  start.setDate(start.getDate() - ((start.getDay() + 6) % 7));
+  const weekCount = Math.ceil(((today - start) / 86400000 + 1) / 7);
   const weeks = [];
-  for (let w = 0; w < 13; w++) {
+  for (let w = 0; w < weekCount; w++) {
     const week = [];
     for (let d = 0; d < 7; d++) {
       const date = new Date(start);
       date.setDate(start.getDate() + w * 7 + d);
       const key = `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
       const bytes = byDate.get(key);
-      const future = date > today;
+      const future = date > today || date < earliest;
       let level = -1; // -1 无数据
       if (bytes !== undefined) {
         const ratio = bytes / max;
@@ -1182,7 +1184,7 @@ const donut = computed(() => {
               <p v-if="row.pct === null" class="mt-1.5 text-[11px] text-gray-400">上期已记录 {{ row.prevCovered }}/{{ row.days }} 天，攒够后自动算环比</p>
             </div>
           </div>
-          <p v-else class="text-sm leading-relaxed text-gray-400">环比数据记录中，攒够两天快照后这里会显示日、周、月环比。</p>
+          <p v-else class="text-sm leading-relaxed text-gray-400">环比数据记录中，攒够两天快照后这里会显示日、周环比。</p>
         </div>
       </div>
       <div v-show="!isSectionHidden('ranking')" :style="{ order: sectionOrderIndex('ranking') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
@@ -1274,7 +1276,7 @@ const donut = computed(() => {
             <span class="h-3 w-3 rounded-[3px] bg-emerald-600"></span>
             <span>多</span>
             <span class="ml-3 flex items-center gap-1.5"><span class="h-3 w-3 rounded-[3px] bg-emerald-300 ring-2 ring-amber-500"></span>异常偏高</span>
-            <span class="ml-auto">近 13 周</span>
+            <span class="ml-auto">近 30 天</span>
           </div>
         </div>
       </div>
