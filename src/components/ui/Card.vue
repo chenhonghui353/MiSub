@@ -19,9 +19,10 @@ const formatBytes = (bytes, decimals = 2) => {
   if (!+bytes || bytes <= 0) return '0 B';
   const k = 1024;
   const dm = decimals < 0 ? 0 : decimals;
-  const sizes = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
+  const sizes = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
   const i = Math.min(Math.floor(Math.log(bytes) / Math.log(k)), sizes.length - 1);
-  return `${parseFloat((bytes / Math.pow(k, i)).toFixed(dm))} ${sizes[i]}`;
+  const value = bytes / Math.pow(k, i);
+  return i === 0 ? `${Math.round(value)} B` : `${value.toFixed(dm)} ${sizes[i]}`;
 };
 
 // 预计耗尽日期：完整年月日，如 2027年1月15日（超过 100 年不再给具体日期）

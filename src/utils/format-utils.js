@@ -16,7 +16,8 @@ export function formatBytes(bytes, decimals = 2) {
     const sizes = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
     const i = Math.floor(Math.log(bytes) / Math.log(k));
     if (i < 0) return '0 B';
-    return `${parseFloat((bytes / Math.pow(k, i)).toFixed(dm))} ${sizes[i]}`;
+    const value = bytes / Math.pow(k, i);
+    return i === 0 ? `${Math.round(value)} B` : `${value.toFixed(dm)} ${sizes[i]}`;
 }
 
 /**

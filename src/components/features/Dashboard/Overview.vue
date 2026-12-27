@@ -16,10 +16,10 @@ const REASONABLE_LIMIT = 10 * 1024 ** 5; // 10 PB，超过视为无限流量不�
 
 const formatBytes = (bytes) => {
   if (!bytes || bytes <= 0) return '0 B';
-  const units = ['B', 'KiB', 'MiB', 'GiB', 'TiB', 'PiB'];
+  const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
   const i = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
   const value = bytes / 1024 ** i;
-  return `${parseFloat(value.toFixed(value >= 100 ? 0 : value >= 10 ? 1 : 2))} ${units[i]}`;
+  return i === 0 ? `${Math.round(value)} B` : `${value.toFixed(2)} ${units[i]}`;
 };
 
 // 预计耗尽日期：完整年月日，如 2027年1月15日（超过 100 年不再给具体日期）
