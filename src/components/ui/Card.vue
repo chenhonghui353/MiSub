@@ -173,16 +173,8 @@ const regionRows = computed(() => {
         {{ misub.name || '未命名订阅' }}
       </p>
       <div class="flex shrink-0 items-center gap-1">
-        <span v-if="trafficInfo" class="relative mr-1 shrink-0" :title="`已用 ${trafficInfo.percentage.toFixed(2)}%`">
-          <svg :width="compact ? 34 : 40" :height="compact ? 34 : 40" viewBox="0 0 40 40" class="-rotate-90">
-            <circle cx="20" cy="20" r="16" fill="none" stroke-width="3.5" class="stroke-gray-100 dark:stroke-white/10" />
-            <circle
-              cx="20" cy="20" r="16" fill="none" stroke-width="3.5" stroke-linecap="round"
-              :class="trafficInfo.percentage >= 95 ? 'stroke-red-500' : trafficInfo.percentage >= 80 ? 'stroke-amber-500' : 'stroke-emerald-500'"
-              :stroke-dasharray="`${Math.max(trafficInfo.percentage, 1) / 100 * 100.5} 100.5`"
-            />
-          </svg>
-          <span class="absolute inset-0 flex items-center justify-center text-[9px] font-semibold tabular-nums" :class="trafficInfo.percentage >= 95 ? 'text-red-500' : trafficInfo.percentage >= 80 ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-700 dark:text-emerald-300'">{{ trafficInfo.percentage.toFixed(0) }}%</span>
+        <span v-if="trafficInfo" class="mr-1 rounded-full px-2 py-0.5 text-[13px] font-semibold tabular-nums" :class="trafficInfo.percentage >= 95 ? 'bg-red-50 text-red-600 dark:bg-red-500/10 dark:text-red-400' : trafficInfo.percentage >= 80 ? 'bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-400' : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300'">
+          {{ trafficInfo.percentage.toFixed(2) }}%
         </span>
         <button @click="emit('preview')" class="rounded-full p-1.5 text-gray-300 transition-colors hover:text-teal-600 dark:text-gray-600 dark:hover:text-teal-400" title="预览节点">
           <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">

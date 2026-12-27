@@ -524,7 +524,6 @@ const SECTION_DEFS = [
   { key: 'pool', label: '流量池构成' },
   { key: 'nodes', label: '节点分布（按订阅）' },
   { key: 'trend', label: '每日流量用量' },
-  { key: 'stacked', label: '各机场用量构成' },
   { key: 'compare', label: '用量环比' },
   { key: 'ranking', label: '订阅流量排行' },
   { key: 'heatmap', label: '流量日历' },
@@ -597,7 +596,6 @@ const sectionSummaries = computed(() => ({
     ? `${forecasts.value[0].name} 预计 ${forecasts.value[0].estDate} 耗尽`
     : '数据记录中',
   pool: poolDonut.value.segments.length ? `${poolDonut.value.segments[0].name}占 ${poolDonut.value.segments[0].percent.toFixed(0)}%` : '',
-  stacked: stackedChart.value.layers.length ? `近 ${trend.value.points.length} 天` : '数据记录中',
   region: regionRows.value.length
     ? `${regionRows.value[0].name}最多 · 共 ${props.regionDistribution.totalNodes} 个`
     : (props.regionDistribution ? '暂无数据' : '统计中…'),
@@ -630,63 +628,6 @@ const poolDonut = computed(() => {
     return seg;
   });
   return { segments, total };
-});
-
-// 各机场用量堆叠面积图：每天总用量按机场分层
-const stackedChart = computed(() => {
-  const dates = trend.value.points.map((pt) => pt.date);
-  if (dates.length < 2) return { layers: [], xLabels: trend.value.xLabels };
-  const points = [...props.history].filter((h) => h.subs).sort((a, b) => a.date.localeCompare(b.date));
-  const byDate = new Map();
-  for (let i = 1; i < points.length; i++) {
-    const gapDays = Math.max(1, Math.round((new Date(points[i].date) - new Date(points[i - 1].date)) / 86400000));
-    const row = {};
-    for (const [id, cur] of Object.entries(points[i].subs)) {
-      const prev = points[i - 1].subs?.[id];
-      if (!prev) continue;
-      const diff = cur.used - prev.used;
-      if (diff > 0) row[id] = { name: cur.name || '未命名订阅', bytes: diff / gapDays };
-    }
-    byDate.set(points[i].date, row);
-  }
-  const totals = new Map();
-  for (const date of dates) {
-    for (const [id, v] of Object.entries(byDate.get(date) || {})) {
-      const cur = totals.get(id) || { id, name: v.name, bytes: 0 };
-      cur.bytes += v.bytes;
-      cur.name = v.name;
-      totals.set(id, cur);
-    }
-  }
-  const sorted = [...totals.values()].sort((a, b) => b.bytes - a.bytes);
-  const top = sorted.slice(0, 6);
-  const topIds = new Set(top.map((x) => x.id));
-  const series = top.map((sub, i) => ({
-    name: sub.name,
-    color: POOL_COLORS[i % POOL_COLORS.length],
-    values: dates.map((d) => byDate.get(d)?.[sub.id]?.bytes || 0),
-  }));
-  if (sorted.length > top.length) {
-    series.push({
-      name: '其他',
-      color: '#cbd5e1',
-      values: dates.map((d) => Object.entries(byDate.get(d) || {})
-        .filter(([id]) => !topIds.has(id))
-        .reduce((a, [, v]) => a + v.bytes, 0)),
-    });
-  }
-  const dayTotals = dates.map((_, i) => series.reduce((a, x) => a + x.values[i], 0));
-  const max = Math.max(...dayTotals, 1) * 1.1;
-  const y = (v) => 14 + (1 - v / max) * 122;
-  const cumulative = dates.map(() => 0);
-  const layers = series.map((layer) => {
-    const bottom = [...cumulative];
-    layer.values.forEach((v, i) => { cumulative[i] += v; });
-    const topPts = trend.value.points.map((pt, i) => `${pt.x.toFixed(1)},${y(cumulative[i]).toFixed(1)}`);
-    const bottomPts = trend.value.points.map((pt, i) => `${pt.x.toFixed(1)},${y(bottom[i]).toFixed(1)}`).reverse();
-    return { name: layer.name, color: layer.color, polygon: [...topPts, ...bottomPts].join(' ') };
-  });
-  return { layers, xLabels: trend.value.xLabels, baseY: y(0), maxLabel: formatBytes(max / 1.1) };
 });
 
 // 总流量大数字滚动动画
@@ -1135,50 +1076,6 @@ const donut = computed(() => {
         <p v-if="!trend.points.length" class="mt-4 text-sm leading-relaxed text-gray-400">
           趋势数据记录中（已记录 {{ trend.recordedDays }} 天）。每天自动记一条，明天起这里会显示每日用量折线图和剩余可用天数估算。
         </p>
-        </div>
-      </div>
-      <div v-show="!isSectionHidden('stacked')" :style="{ order: sectionOrderIndex('stacked') }" class="section-wide border-t border-gray-100 first:border-t-0 dark:border-white/5">
-        <button class="flex w-full items-center gap-3 px-5 py-4 text-left sm:px-6" @click="toggleSection('stacked')">
-          <span class="text-[15px] font-semibold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">各机场用量构成</span>
-          <span class="ml-auto truncate text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.stacked }}</span>
-          <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.stacked }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
-        </button>
-        <div v-show="isDashboard || openSections.stacked" class="px-5 pb-5 sm:px-6">
-          <template v-if="stackedChart.layers.length">
-            <svg viewBox="0 0 320 160" class="mx-auto block w-full max-w-2xl" role="img" aria-label="各机场用量堆叠面积图">
-              <text x="6" y="10" font-size="9" class="fill-gray-400">{{ stackedChart.maxLabel }}</text>
-              <polygon
-                v-for="layer in stackedChart.layers"
-                :key="layer.name"
-                :points="layer.polygon"
-                :fill="layer.color"
-                fill-opacity="0.6"
-                stroke="white"
-                stroke-width="0.75"
-              >
-                <title>{{ layer.name }}</title>
-              </polygon>
-              <line x1="6" x2="310" :y1="stackedChart.baseY" :y2="stackedChart.baseY" class="stroke-gray-200 dark:stroke-white/10" stroke-width="1" />
-              <text
-                v-for="(xl, i) in stackedChart.xLabels"
-                :key="i"
-                :x="xl.x" y="156"
-                font-size="9" text-anchor="middle"
-                class="fill-gray-400"
-              >{{ xl.label }}</text>
-            </svg>
-            <div class="mt-2 flex flex-wrap gap-1.5">
-              <span
-                v-for="layer in stackedChart.layers"
-                :key="layer.name"
-                class="flex items-center gap-1.5 rounded-full bg-gray-50 px-2.5 py-1 text-xs text-gray-600 dark:bg-white/5 dark:text-gray-300"
-              >
-                <span class="h-2 w-2 shrink-0 rounded-full" :style="{ background: layer.color }"></span>
-                <span class="max-w-28 truncate">{{ layer.name }}</span>
-              </span>
-            </div>
-          </template>
-          <p v-else class="text-sm leading-relaxed text-gray-400">数据记录中，攒够两天快照后这里会按机场分层显示每天用量构成。</p>
         </div>
       </div>
       <div v-show="!isSectionHidden('compare')" :style="{ order: sectionOrderIndex('compare') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
