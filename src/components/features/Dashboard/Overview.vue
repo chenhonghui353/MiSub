@@ -219,7 +219,7 @@ const toggleSubLines = () => {
   if (!showSubLines.value) highlightedLine.value = null;
 };
 const highlightedLine = ref(null);
-const SUB_LINE_COLORS = ['#0ea5e9', '#f59e0b', '#ec4899', '#8b5cf6', '#22c55e', '#f97316', '#64748b', '#eab308'];
+const SUB_LINE_COLORS = ['#0f766e', '#14b8a6', '#2dd4bf', '#38bdf8', '#818cf8', '#94a3b8', '#cbd5e1', '#5eead4'];
 const trendSubLines = computed(() => {
   const dates = trend.value.points.map((pt) => pt.date);
   if (!dates.length || !trend.value.scaleMax) return [];
@@ -465,7 +465,7 @@ const regionRows = computed(() => {
 });
 
 // 地区分布地图：经纬度等距投影，气泡大小按节点数
-const REGION_COLORS = ['#0d9488', '#0ea5e9', '#f59e0b', '#ec4899', '#8b5cf6', '#22c55e', '#f97316', '#64748b', '#eab308', '#06b6d4'];
+const REGION_COLORS = ['#0f766e', '#14b8a6', '#2dd4bf', '#38bdf8', '#818cf8', '#94a3b8', '#cbd5e1', '#5eead4'];
 const REGION_COORDS = {
   '香港': { lon: 114.17, lat: 22.32, dx: -5, dy: 13, anchor: 'end' },
   '台湾': { lon: 121.56, lat: 25.03, dx: 6, dy: 11, anchor: 'start' },
@@ -608,7 +608,7 @@ const barColor = (percent) =>
 
 
 // 流量池构成：各订阅剩余流量占比圆环
-const POOL_COLORS = ['#0d9488', '#0ea5e9', '#f59e0b', '#ec4899', '#8b5cf6', '#22c55e', '#f97316', '#64748b'];
+const POOL_COLORS = ['#0f766e', '#14b8a6', '#2dd4bf', '#38bdf8', '#818cf8', '#94a3b8', '#cbd5e1', '#5eead4'];
 const poolDonut = computed(() => {
   const items = trafficSubs.value
     .map(({ sub, traffic }) => ({ name: sub.name || '未命名订阅', remaining: Math.max(0, traffic.total - traffic.used) }))
@@ -709,7 +709,7 @@ watch(
 );
 
 // 节点分布（环形图）
-const DONUT_COLORS = ['#0d9488', '#0ea5e9', '#10b981', '#06b6d4', '#84cc16', '#3b82f6', '#94a3b8'];
+const DONUT_COLORS = ['#0f766e', '#14b8a6', '#2dd4bf', '#38bdf8', '#818cf8', '#94a3b8', '#cbd5e1', '#5eead4'];
 const donut = computed(() => {
   const items = props.subscriptions
     .filter((s) => (s.nodeCount || 0) > 0)
@@ -749,7 +749,7 @@ const donut = computed(() => {
     <div :class="isDashboard ? 'grid gap-4 lg:grid-cols-3' : 'space-y-4 sm:space-y-5'">
     <!-- 总流量：大数字 + 细进度条，一眼看清 -->
     <div class="relative overflow-hidden rounded-3xl bg-white/90 shadow-sm dark:bg-gray-900/70 ring-1 ring-black/5 dark:ring-white/5 px-5 py-5 sm:px-6" :class="isDashboard ? 'lg:col-span-2' : ''">
-      <div class="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-teal-500 via-emerald-400 to-sky-400"></div>
+      <div class="absolute inset-x-0 top-0 h-[3px] bg-teal-500/70"></div>
       <div class="flex items-center justify-between">
         <p class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ remainingFirst ? '剩余总流量' : '总流量' }}</p>
         <p v-if="totalTraffic.hasData && !isDashboard" class="rounded-full bg-emerald-50 px-2.5 py-0.5 text-sm font-semibold tabular-nums text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
@@ -809,7 +809,7 @@ const donut = computed(() => {
       >
         <p class="text-xs font-semibold tracking-wider text-gray-500 dark:text-gray-400">{{ stat.label }}</p>
         <p
-          class="mt-1 text-[28px] font-bold leading-tight tabular-nums tracking-tight sm:text-[32px]"
+          class="mt-1 text-[28px] font-semibold leading-tight tabular-nums tracking-tight sm:text-[32px]"
           :class="stat.warn ? 'text-amber-600 dark:text-amber-400' : 'text-gray-900 dark:text-white'"
         >
           {{ stat.value }}
@@ -907,7 +907,7 @@ const donut = computed(() => {
     <div v-show="visibleSectionCount > 0" :class="isDashboard ? 'dashboard-grid' : 'flex flex-col overflow-hidden rounded-3xl bg-white/90 shadow-sm ring-1 ring-black/5 dark:bg-gray-900/70 dark:ring-white/5'">
       <div v-show="!isSectionHidden('usage')" :style="{ order: sectionOrderIndex('usage') }" class="section-wide border-t border-gray-100 first:border-t-0 dark:border-white/5">
         <button class="flex w-full items-center gap-3 px-5 py-4 text-left sm:px-6" @click="toggleSection('usage')">
-          <span class="text-[15px] font-bold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">各订阅流量使用率</span>
+          <span class="text-[15px] font-semibold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">各订阅流量使用率</span>
           <span class="ml-auto truncate text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.usage }}</span>
           <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.usage }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
         </button>
@@ -921,7 +921,7 @@ const donut = computed(() => {
                 <span class="ml-1 font-semibold text-gray-700 dark:text-gray-200">{{ (remainingFirst ? 100 - traffic.percent : traffic.percent).toFixed(1) }}%</span>
               </span>
             </div>
-            <div class="mt-1.5 h-2.5 overflow-hidden rounded-full bg-emerald-100 dark:bg-emerald-500/15">
+            <div class="mt-1.5 h-2 overflow-hidden rounded-full bg-emerald-100 dark:bg-emerald-500/15">
               <div
                 class="h-full rounded-full transition-all duration-500"
                 :class="barColor(traffic.percent)"
@@ -935,7 +935,7 @@ const donut = computed(() => {
       </div>
       <div v-show="!isSectionHidden('pool')" :style="{ order: sectionOrderIndex('pool') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
         <button class="flex w-full items-center gap-3 px-5 py-4 text-left sm:px-6" @click="toggleSection('pool')">
-          <span class="text-[15px] font-bold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">流量池构成</span>
+          <span class="text-[15px] font-semibold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">流量池构成</span>
           <span class="ml-auto truncate text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.pool }}</span>
           <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.pool }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
         </button>
@@ -943,11 +943,11 @@ const donut = computed(() => {
           <div v-if="poolDonut.segments.length" class="mt-2 flex items-center gap-5">
             <div class="relative shrink-0">
               <svg width="124" height="124" viewBox="0 0 112 112" class="-rotate-90">
-                <circle cx="56" cy="56" r="42" fill="none" stroke-width="15" class="stroke-gray-100 dark:stroke-gray-800" />
+                <circle cx="56" cy="56" r="42" fill="none" stroke-width="12" class="stroke-gray-100 dark:stroke-gray-800" />
                 <circle
                   v-for="seg in poolDonut.segments"
                   :key="seg.name"
-                  cx="56" cy="56" r="42" fill="none" stroke-width="15"
+                  cx="56" cy="56" r="42" fill="none" stroke-width="12"
                   :stroke="seg.color"
                   :stroke-dasharray="seg.dash"
                   :stroke-dashoffset="seg.offset"
@@ -973,7 +973,7 @@ const donut = computed(() => {
       </div>
       <div v-show="!isSectionHidden('nodes')" :style="{ order: sectionOrderIndex('nodes') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
         <button class="flex w-full items-center gap-3 px-5 py-4 text-left sm:px-6" @click="toggleSection('nodes')">
-          <span class="text-[15px] font-bold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">节点分布（按订阅）</span>
+          <span class="text-[15px] font-semibold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">节点分布（按订阅）</span>
           <span class="ml-auto truncate text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.nodes }}</span>
           <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.nodes }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
         </button>
@@ -981,11 +981,11 @@ const donut = computed(() => {
         <div v-if="donut.total > 0" class="mt-4 flex items-center gap-5">
           <div class="relative shrink-0">
             <svg width="112" height="112" viewBox="0 0 112 112" class="-rotate-90">
-              <circle cx="56" cy="56" r="42" fill="none" stroke-width="14" class="stroke-gray-100 dark:stroke-gray-800" />
+              <circle cx="56" cy="56" r="42" fill="none" stroke-width="12" class="stroke-gray-100 dark:stroke-gray-800" />
               <circle
                 v-for="seg in donut.segments"
                 :key="seg.name"
-                cx="56" cy="56" r="42" fill="none" stroke-width="14"
+                cx="56" cy="56" r="42" fill="none" stroke-width="12"
                 :stroke="seg.color"
                 :stroke-dasharray="seg.dash"
                 :stroke-dashoffset="seg.offset"
@@ -1013,7 +1013,7 @@ const donut = computed(() => {
       </div>
       <div v-show="!isSectionHidden('trend')" :style="{ order: sectionOrderIndex('trend') }" class="section-wide border-t border-gray-100 first:border-t-0 dark:border-white/5">
         <button class="flex w-full items-center gap-3 px-5 py-4 text-left sm:px-6" @click="toggleSection('trend')">
-          <span class="text-[15px] font-bold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">每日流量用量</span>
+          <span class="text-[15px] font-semibold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">每日流量用量</span>
           <span class="ml-auto truncate text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.trend }}</span>
           <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.trend }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
         </button>
@@ -1139,7 +1139,7 @@ const donut = computed(() => {
       </div>
       <div v-show="!isSectionHidden('stacked')" :style="{ order: sectionOrderIndex('stacked') }" class="section-wide border-t border-gray-100 first:border-t-0 dark:border-white/5">
         <button class="flex w-full items-center gap-3 px-5 py-4 text-left sm:px-6" @click="toggleSection('stacked')">
-          <span class="text-[15px] font-bold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">各机场用量构成</span>
+          <span class="text-[15px] font-semibold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">各机场用量构成</span>
           <span class="ml-auto truncate text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.stacked }}</span>
           <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.stacked }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
         </button>
@@ -1152,7 +1152,7 @@ const donut = computed(() => {
                 :key="layer.name"
                 :points="layer.polygon"
                 :fill="layer.color"
-                fill-opacity="0.75"
+                fill-opacity="0.6"
                 stroke="white"
                 stroke-width="0.75"
               >
@@ -1183,7 +1183,7 @@ const donut = computed(() => {
       </div>
       <div v-show="!isSectionHidden('compare')" :style="{ order: sectionOrderIndex('compare') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
         <button class="flex w-full items-center gap-3 px-5 py-4 text-left sm:px-6" @click="toggleSection('compare')">
-          <span class="text-[15px] font-bold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">用量环比</span>
+          <span class="text-[15px] font-semibold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">用量环比</span>
           <span class="ml-auto truncate text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.compare }}</span>
           <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.compare }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
         </button>
@@ -1202,7 +1202,7 @@ const donut = computed(() => {
               <div class="mt-2 space-y-1.5">
                 <div class="flex items-center gap-2">
                   <span class="w-14 shrink-0 text-[11px] text-gray-400">{{ row.curLabel }}</span>
-                  <div class="h-2.5 flex-1 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
+                  <div class="h-2 flex-1 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
                     <div
                       class="h-full rounded-full transition-all duration-500"
                       :class="row.pct !== null && row.pct > 0 ? 'bg-amber-500' : 'bg-emerald-500'"
@@ -1213,7 +1213,7 @@ const donut = computed(() => {
                 </div>
                 <div class="flex items-center gap-2">
                   <span class="w-14 shrink-0 text-[11px] text-gray-400">{{ row.prevLabel }}</span>
-                  <div class="h-2.5 flex-1 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
+                  <div class="h-2 flex-1 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
                     <div
                       class="h-full rounded-full bg-gray-300 transition-all duration-500 dark:bg-gray-600"
                       :style="{ width: row.prevCovered ? Math.max(2, (row.prev / Math.max(row.cur, row.prev, 1)) * 100) + '%' : '0%' }"
@@ -1230,7 +1230,7 @@ const donut = computed(() => {
       </div>
       <div v-show="!isSectionHidden('ranking')" :style="{ order: sectionOrderIndex('ranking') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
         <button class="flex w-full items-center gap-3 px-5 py-4 text-left sm:px-6" @click="toggleSection('ranking')">
-          <span class="text-[15px] font-bold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">订阅流量排行</span>
+          <span class="text-[15px] font-semibold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">订阅流量排行</span>
           <span class="ml-auto truncate text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.ranking }}</span>
           <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.ranking }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
         </button>
@@ -1284,7 +1284,7 @@ const donut = computed(() => {
       </div>
       <div v-show="!isSectionHidden('heatmap')" :style="{ order: sectionOrderIndex('heatmap') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
         <button class="flex w-full items-center gap-3 px-5 py-4 text-left sm:px-6" @click="toggleSection('heatmap')">
-          <span class="text-[15px] font-bold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">流量日历</span>
+          <span class="text-[15px] font-semibold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">流量日历</span>
           <span class="ml-auto truncate text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.heatmap }}</span>
           <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.heatmap }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
         </button>
@@ -1323,7 +1323,7 @@ const donut = computed(() => {
       </div>
       <div v-show="!isSectionHidden('forecast')" :style="{ order: sectionOrderIndex('forecast') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
         <button class="flex w-full items-center gap-3 px-5 py-4 text-left sm:px-6" @click="toggleSection('forecast')">
-          <span class="text-[15px] font-bold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">流量耗尽预测</span>
+          <span class="text-[15px] font-semibold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">流量耗尽预测</span>
           <span class="ml-auto truncate text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.forecast }}</span>
           <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.forecast }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
         </button>
@@ -1344,7 +1344,7 @@ const donut = computed(() => {
                 ><span class="text-xl font-bold">{{ row.estDays }}</span> <span class="text-xs font-medium">天</span></span>
                 <span v-else class="shrink-0 text-sm text-gray-400">近期无用量</span>
               </div>
-              <div v-if="row.estDays !== null" class="mt-2 h-2 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
+              <div v-if="row.estDays !== null" class="mt-2 h-1.5 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
                 <div
                   class="h-full rounded-full transition-all duration-500"
                   :class="row.estDays <= 3 ? 'bg-red-500' : row.estDays <= 7 ? 'bg-amber-500' : row.estDays <= 30 ? 'bg-teal-500' : 'bg-emerald-500'"
@@ -1361,7 +1361,7 @@ const donut = computed(() => {
       </div>
       <div v-show="!isSectionHidden('region')" :style="{ order: sectionOrderIndex('region') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
         <button class="flex w-full items-center gap-3 px-5 py-4 text-left sm:px-6" @click="toggleSection('region')">
-          <span class="text-[15px] font-bold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">节点地区分布</span>
+          <span class="text-[15px] font-semibold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">节点地区分布</span>
           <span class="ml-auto truncate text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.region }}</span>
           <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.region }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
         </button>
@@ -1374,7 +1374,7 @@ const donut = computed(() => {
               <line v-for="gy in [40, 80, 120]" :key="'gy' + gy" x1="4" x2="316" :y1="gy" :y2="gy" />
             </g>
             <!-- 大陆轮廓（示意） -->
-            <g class="fill-emerald-100 dark:fill-emerald-500/10">
+            <g class="fill-slate-200/80 dark:fill-white/10">
               <path d="M18,30 L42,18 L74,19 L90,30 L84,46 L72,57 L60,71 L49,83 L39,75 L30,60 L21,46 Z" />
               <path d="M57,89 L72,84 L83,96 L79,118 L68,141 L60,149 L55,122 L51,101 Z" />
               <path d="M146,32 L160,21 L179,25 L184,37 L171,47 L157,45 L148,40 Z" />
@@ -1421,7 +1421,7 @@ const donut = computed(() => {
 .dashboard-grid {
   display: grid;
   gap: 1rem;
-  align-items: start;
+  align-items: stretch;
 }
 @media (min-width: 768px) {
   .dashboard-grid {
@@ -1433,9 +1433,9 @@ const donut = computed(() => {
 }
 .dashboard-grid > div {
   border: 1px solid rgb(0 0 0 / 0.05);
-  border-radius: 1.5rem;
-  background: rgb(255 255 255 / 0.9);
-  box-shadow: 0 1px 2px rgb(0 0 0 / 0.04);
+  border-radius: 1.25rem;
+  background: rgb(255 255 255 / 0.92);
+  box-shadow: 0 1px 3px rgb(15 23 42 / 0.04);
   overflow: hidden;
 }
 :global(.dark) .dashboard-grid > div {
@@ -1444,11 +1444,11 @@ const donut = computed(() => {
 }
 /* 部件入场动画 */
 @keyframes widget-in {
-  from { opacity: 0; transform: translateY(10px); }
+  from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
 }
 .dashboard-grid > div {
-  animation: widget-in 0.5s ease both;
+  animation: widget-in 0.35s ease both;
 }
 .dashboard-grid > div:nth-child(2) { animation-delay: 0.05s; }
 .dashboard-grid > div:nth-child(3) { animation-delay: 0.1s; }
@@ -1482,10 +1482,10 @@ const donut = computed(() => {
   height: 76%;
   width: 3px;
   border-radius: 99px;
-  background: linear-gradient(180deg, #14b8a6, #38bdf8);
+  background: #14b8a6;
 }
 .dashboard-grid > div > button > span:nth-child(2) {
-  background: rgb(240 253 250);
+  background: rgb(248 250 252);
   padding: 0.15rem 0.6rem;
   border-radius: 99px;
 }
