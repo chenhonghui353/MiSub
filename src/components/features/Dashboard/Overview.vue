@@ -464,25 +464,43 @@ const regionRows = computed(() => {
   }));
 });
 
-// 地区分布圆环图
+// 地区分布地图：经纬度等距投影，气泡大小按节点数
 const REGION_COLORS = ['#0d9488', '#0ea5e9', '#f59e0b', '#ec4899', '#8b5cf6', '#22c55e', '#f97316', '#64748b', '#eab308', '#06b6d4'];
-const regionDonut = computed(() => {
+const REGION_COORDS = {
+  '香港': { lon: 114.17, lat: 22.32, dx: -5, dy: 13, anchor: 'end' },
+  '台湾': { lon: 121.56, lat: 25.03, dx: 6, dy: 11, anchor: 'start' },
+  '日本': { lon: 139.69, lat: 35.69, dx: 7, dy: -5, anchor: 'start' },
+  '韩国': { lon: 126.98, lat: 37.57, dx: -6, dy: -6, anchor: 'end' },
+  '新加坡': { lon: 103.85, lat: 1.29, dx: 0, dy: 15, anchor: 'middle' },
+  '美国': { lon: -98.58, lat: 39.83, dx: 0, dy: -14, anchor: 'middle' },
+  '英国': { lon: -0.13, lat: 51.51, dx: -5, dy: -8, anchor: 'end' },
+  '德国': { lon: 13.4, lat: 52.52, dx: 7, dy: -8, anchor: 'start' },
+  '法国': { lon: 2.35, lat: 48.86, dx: -7, dy: 11, anchor: 'end' },
+  '加拿大': { lon: -106.35, lat: 56.13, dx: 0, dy: -13, anchor: 'middle' },
+  '澳大利亚': { lon: 133.78, lat: -25.27, dx: 0, dy: 17, anchor: 'middle' },
+  '荷兰': { lon: 4.9, lat: 52.37, dx: 5, dy: -13, anchor: 'start' },
+  '印度': { lon: 78.96, lat: 21.15, dx: 0, dy: 15, anchor: 'middle' },
+};
+const regionMap = computed(() => {
   const rows = regionRows.value;
-  const total = rows.reduce((a, r) => a + r.count, 0);
-  const C = 2 * Math.PI * 42;
-  let offset = 0;
-  const segments = rows.map((row, i) => {
-    const fraction = total > 0 ? row.count / total : 0;
-    const seg = {
+  const max = Math.max(...rows.map((r) => r.count), 1);
+  const points = [];
+  let other = null;
+  rows.forEach((row, i) => {
+    const coord = REGION_COORDS[row.name];
+    if (!coord) { other = row; return; }
+    points.push({
       ...row,
-      color: row.name === '其他' ? '#cbd5e1' : REGION_COLORS[i % REGION_COLORS.length],
-      dash: `${Math.max(0, fraction * C - 2)} ${C}`,
-      offset: -offset * C,
-    };
-    offset += fraction;
-    return seg;
+      color: REGION_COLORS[i % REGION_COLORS.length],
+      x: ((coord.lon + 180) / 360) * 320,
+      y: ((90 - coord.lat) / 180) * 160,
+      r: 4 + Math.sqrt(row.count / max) * 9,
+      labelX: ((coord.lon + 180) / 360) * 320 + coord.dx,
+      labelY: ((90 - coord.lat) / 180) * 160 + coord.dy,
+      anchor: coord.anchor,
+    });
   });
-  return { segments, total };
+  return { points, other };
 });
 
 // 二级内容折叠状态（记住展开了哪几项）
@@ -629,28 +647,28 @@ const donut = computed(() => {
       <div class="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-teal-500 via-emerald-400 to-sky-400"></div>
       <div class="flex items-center justify-between">
         <p class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ remainingFirst ? '剩余总流量' : '总流量' }}</p>
-        <p v-if="totalTraffic.hasData" class="rounded-full bg-emerald-50 px-2.5 py-0.5 text-sm font-semibold tabular-nums text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
+        <p v-if="totalTraffic.hasData && !isDashboard" class="rounded-full bg-emerald-50 px-2.5 py-0.5 text-sm font-semibold tabular-nums text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
           {{ (remainingFirst ? 100 - totalTraffic.percent : totalTraffic.percent).toFixed(1) }}%
         </p>
       </div>
       <template v-if="totalTraffic.hasData">
         <div class="mt-2 flex items-center justify-between gap-4">
           <p class="min-w-0 tabular-nums text-gray-900 dark:text-white">
-            <span class="text-[42px] font-semibold leading-none tracking-tight sm:text-5xl">{{ formatBytes(remainingFirst ? totalTraffic.remaining : totalTraffic.used) }}</span>
-            <span class="ml-1.5 text-base font-medium text-gray-400">/ {{ formatBytes(totalTraffic.total) }}</span>
+            <span class="text-[38px] font-semibold leading-none tracking-tight sm:text-5xl">{{ formatBytes(remainingFirst ? totalTraffic.remaining : totalTraffic.used) }}</span>
+            <span class="mt-1 block text-sm font-medium text-gray-400 sm:ml-1.5 sm:mt-0 sm:inline sm:text-base">/ {{ formatBytes(totalTraffic.total) }}</span>
           </p>
           <div v-if="isDashboard" class="relative shrink-0">
-            <svg width="88" height="88" viewBox="0 0 88 88" class="-rotate-90">
+            <svg width="80" height="80" viewBox="0 0 88 88" class="-rotate-90 sm:h-[88px] sm:w-[88px]">
               <circle cx="44" cy="44" r="36" fill="none" stroke-width="9" class="stroke-emerald-100 dark:stroke-emerald-500/15" />
               <circle
                 cx="44" cy="44" r="36" fill="none" stroke-width="9" stroke-linecap="round"
                 class="stroke-emerald-500 transition-all duration-500"
-                :stroke-dasharray="`${Math.max(totalTraffic.percent, 1) / 100 * 226.2} 226.2`"
+                :stroke-dasharray="`${Math.max(remainingFirst ? 100 - totalTraffic.percent : totalTraffic.percent, 1) / 100 * 226.2} 226.2`"
               />
             </svg>
             <div class="absolute inset-0 flex flex-col items-center justify-center">
-              <span class="text-lg font-bold tabular-nums leading-none text-gray-900 dark:text-white">{{ totalTraffic.percent.toFixed(1) }}%</span>
-              <span class="mt-1 text-[10px] text-gray-400">已用</span>
+              <span class="text-lg font-bold tabular-nums leading-none text-gray-900 dark:text-white">{{ (remainingFirst ? 100 - totalTraffic.percent : totalTraffic.percent).toFixed(1) }}%</span>
+              <span class="mt-1 text-[10px] text-gray-400">{{ remainingFirst ? '剩余' : '已用' }}</span>
             </div>
           </div>
         </div>
@@ -1161,34 +1179,46 @@ const donut = computed(() => {
           <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.region }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
         </button>
         <div v-show="isDashboard || openSections.region" class="px-5 pb-5 sm:px-6">
-        <div v-if="regionRows.length" class="mt-2 flex items-center gap-5">
-          <div class="relative shrink-0">
-            <svg width="124" height="124" viewBox="0 0 112 112" class="-rotate-90">
-              <circle cx="56" cy="56" r="42" fill="none" stroke-width="15" class="stroke-gray-100 dark:stroke-gray-800" />
-              <circle
-                v-for="seg in regionDonut.segments"
-                :key="seg.name"
-                cx="56" cy="56" r="42" fill="none" stroke-width="15"
-                :stroke="seg.color"
-                :stroke-dasharray="seg.dash"
-                :stroke-dashoffset="seg.offset"
-              >
-                <title>{{ seg.name }}：{{ seg.count }} 个（{{ seg.percent }}%）</title>
+        <div v-if="regionRows.length" class="mt-1">
+          <svg viewBox="0 0 320 160" class="mx-auto block w-full max-w-xl" role="img" aria-label="节点地区分布地图">
+            <!-- 经纬网格 -->
+            <g class="stroke-gray-200/70 dark:stroke-white/5" stroke-width="0.5" stroke-dasharray="2 3">
+              <line v-for="gx in [53, 107, 160, 213, 267]" :key="'gx' + gx" :x1="gx" :x2="gx" y1="4" y2="156" />
+              <line v-for="gy in [40, 80, 120]" :key="'gy' + gy" x1="4" x2="316" :y1="gy" :y2="gy" />
+            </g>
+            <!-- 大陆轮廓（示意） -->
+            <g class="fill-emerald-100 dark:fill-emerald-500/10">
+              <path d="M18,30 L42,18 L74,19 L90,30 L84,46 L72,57 L60,71 L49,83 L39,75 L30,60 L21,46 Z" />
+              <path d="M57,89 L72,84 L83,96 L79,118 L68,141 L60,149 L55,122 L51,101 Z" />
+              <path d="M146,32 L160,21 L179,25 L184,37 L171,47 L157,45 L148,40 Z" />
+              <ellipse cx="145" cy="33" rx="4" ry="6" transform="rotate(-18 145 33)" />
+              <path d="M149,59 L173,54 L187,66 L183,92 L170,113 L159,104 L149,80 Z" />
+              <path d="M181,27 L214,15 L254,19 L279,33 L269,51 L250,58 L239,74 L227,89 L215,78 L205,64 L191,52 L179,40 Z" />
+              <circle cx="238" cy="93" r="4" /><circle cx="250" cy="99" r="4.5" /><circle cx="263" cy="104" r="4" />
+              <circle cx="273" cy="48" r="3.5" /><circle cx="279" cy="41" r="3" />
+              <path d="M251,108 L276,103 L285,115 L273,128 L253,124 Z" />
+              <ellipse cx="293" cy="133" rx="3" ry="5" transform="rotate(35 293 133)" />
+            </g>
+            <!-- 地区气泡 -->
+            <g v-for="pt in regionMap.points" :key="pt.name">
+              <circle :cx="pt.x" :cy="pt.y" :r="pt.r" :fill="pt.color" fill-opacity="0.85" stroke="white" stroke-width="1.5">
+                <title>{{ pt.name }}：{{ pt.count }} 个节点（{{ pt.percent }}%）</title>
               </circle>
-            </svg>
-            <div class="absolute inset-0 flex flex-col items-center justify-center">
-              <span class="text-2xl font-bold tabular-nums leading-none text-gray-900 dark:text-white">{{ regionDonut.total }}</span>
-              <span class="mt-1 text-[11px] text-gray-400">节点</span>
-            </div>
-          </div>
-          <ul class="min-w-0 flex-1 space-y-1.5 text-sm">
-            <li v-for="seg in regionDonut.segments.slice(0, 8)" :key="seg.name" class="flex items-center gap-2">
-              <span class="h-2.5 w-2.5 shrink-0 rounded-[3px]" :style="{ background: seg.color }"></span>
-              <span class="truncate text-gray-600 dark:text-gray-300">{{ seg.name }}</span>
-              <span class="ml-auto shrink-0 tabular-nums text-gray-400"><span class="font-semibold text-gray-700 dark:text-gray-200">{{ seg.count }}</span> · {{ seg.percent }}%</span>
-            </li>
-            <li v-if="regionDonut.segments.length > 8" class="text-xs text-gray-400">还有 {{ regionDonut.segments.length - 8 }} 个地区…</li>
-          </ul>
+              <text
+                v-if="pt.r >= 8.5"
+                :x="pt.x" :y="pt.y + 2.5"
+                font-size="8" font-weight="700" text-anchor="middle"
+                class="fill-white"
+              >{{ pt.count }}</text>
+              <text
+                :x="pt.labelX" :y="pt.labelY"
+                font-size="8.5" font-weight="600" :text-anchor="pt.anchor"
+                class="fill-gray-600 dark:fill-gray-300"
+                style="paint-order: stroke; stroke: rgba(255,255,255,0.8); stroke-width: 2.5px"
+              >{{ pt.name }} {{ pt.count }}</text>
+            </g>
+          </svg>
+          <p v-if="regionMap.other" class="mt-1 text-center text-xs text-gray-400">其他地区 {{ regionMap.other.count }} 个节点（{{ regionMap.other.percent }}%）</p>
         </div>
               <p v-else class="mt-4 text-sm text-gray-400">{{ regionDistribution ? '暂无节点数据' : '正在统计各订阅节点地区…' }}</p>
 
