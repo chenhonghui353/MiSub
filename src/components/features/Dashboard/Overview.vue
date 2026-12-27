@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref } from 'vue';
+import { computed, ref, watch } from 'vue';
 
 const props = defineProps({
   subscriptions: { type: Array, default: () => [] },
@@ -521,8 +521,10 @@ const setOverviewMode = (mode) => {
 // 概览布局自定义：折叠项排序/隐藏 + 流量大数字优先看已用还是剩余（存 localStorage）
 const SECTION_DEFS = [
   { key: 'usage', label: '各订阅流量使用率' },
+  { key: 'pool', label: '流量池构成' },
   { key: 'nodes', label: '节点分布（按订阅）' },
   { key: 'trend', label: '每日流量用量' },
+  { key: 'stacked', label: '各机场用量构成' },
   { key: 'compare', label: '用量环比' },
   { key: 'ranking', label: '订阅流量排行' },
   { key: 'heatmap', label: '流量日历' },
@@ -594,6 +596,8 @@ const sectionSummaries = computed(() => ({
   forecast: forecasts.value.length && forecasts.value[0].estDate
     ? `${forecasts.value[0].name} 预计 ${forecasts.value[0].estDate} 耗尽`
     : '数据记录中',
+  pool: poolDonut.value.segments.length ? `${poolDonut.value.segments[0].name}占 ${poolDonut.value.segments[0].percent.toFixed(0)}%` : '',
+  stacked: stackedChart.value.layers.length ? `近 ${trend.value.points.length} 天` : '数据记录中',
   region: regionRows.value.length
     ? `${regionRows.value[0].name}最多 · 共 ${props.regionDistribution.totalNodes} 个`
     : (props.regionDistribution ? '暂无数据' : '统计中…'),
@@ -602,6 +606,107 @@ const sectionSummaries = computed(() => ({
 const barColor = (percent) =>
   percent >= 95 ? 'bg-red-500' : percent >= 80 ? 'bg-amber-500' : 'bg-emerald-500';
 
+
+// 流量池构成：各订阅剩余流量占比圆环
+const POOL_COLORS = ['#0d9488', '#0ea5e9', '#f59e0b', '#ec4899', '#8b5cf6', '#22c55e', '#f97316', '#64748b'];
+const poolDonut = computed(() => {
+  const items = trafficSubs.value
+    .map(({ sub, traffic }) => ({ name: sub.name || '未命名订阅', remaining: Math.max(0, traffic.total - traffic.used) }))
+    .filter((x) => x.remaining > 0)
+    .sort((a, b) => b.remaining - a.remaining);
+  const total = items.reduce((a, x) => a + x.remaining, 0);
+  const C = 2 * Math.PI * 42;
+  let offset = 0;
+  const segments = items.map((item, i) => {
+    const fraction = total > 0 ? item.remaining / total : 0;
+    const seg = {
+      ...item,
+      color: POOL_COLORS[i % POOL_COLORS.length],
+      dash: `${Math.max(0, fraction * C - 2)} ${C}`,
+      offset: -offset * C,
+      percent: fraction * 100,
+    };
+    offset += fraction;
+    return seg;
+  });
+  return { segments, total };
+});
+
+// 各机场用量堆叠面积图：每天总用量按机场分层
+const stackedChart = computed(() => {
+  const dates = trend.value.points.map((pt) => pt.date);
+  if (dates.length < 2) return { layers: [], xLabels: trend.value.xLabels };
+  const points = [...props.history].filter((h) => h.subs).sort((a, b) => a.date.localeCompare(b.date));
+  const byDate = new Map();
+  for (let i = 1; i < points.length; i++) {
+    const gapDays = Math.max(1, Math.round((new Date(points[i].date) - new Date(points[i - 1].date)) / 86400000));
+    const row = {};
+    for (const [id, cur] of Object.entries(points[i].subs)) {
+      const prev = points[i - 1].subs?.[id];
+      if (!prev) continue;
+      const diff = cur.used - prev.used;
+      if (diff > 0) row[id] = { name: cur.name || '未命名订阅', bytes: diff / gapDays };
+    }
+    byDate.set(points[i].date, row);
+  }
+  const totals = new Map();
+  for (const date of dates) {
+    for (const [id, v] of Object.entries(byDate.get(date) || {})) {
+      const cur = totals.get(id) || { id, name: v.name, bytes: 0 };
+      cur.bytes += v.bytes;
+      cur.name = v.name;
+      totals.set(id, cur);
+    }
+  }
+  const sorted = [...totals.values()].sort((a, b) => b.bytes - a.bytes);
+  const top = sorted.slice(0, 6);
+  const topIds = new Set(top.map((x) => x.id));
+  const series = top.map((sub, i) => ({
+    name: sub.name,
+    color: POOL_COLORS[i % POOL_COLORS.length],
+    values: dates.map((d) => byDate.get(d)?.[sub.id]?.bytes || 0),
+  }));
+  if (sorted.length > top.length) {
+    series.push({
+      name: '其他',
+      color: '#cbd5e1',
+      values: dates.map((d) => Object.entries(byDate.get(d) || {})
+        .filter(([id]) => !topIds.has(id))
+        .reduce((a, [, v]) => a + v.bytes, 0)),
+    });
+  }
+  const dayTotals = dates.map((_, i) => series.reduce((a, x) => a + x.values[i], 0));
+  const max = Math.max(...dayTotals, 1) * 1.1;
+  const y = (v) => 14 + (1 - v / max) * 122;
+  const cumulative = dates.map(() => 0);
+  const layers = series.map((layer) => {
+    const bottom = [...cumulative];
+    layer.values.forEach((v, i) => { cumulative[i] += v; });
+    const topPts = trend.value.points.map((pt, i) => `${pt.x.toFixed(1)},${y(cumulative[i]).toFixed(1)}`);
+    const bottomPts = trend.value.points.map((pt, i) => `${pt.x.toFixed(1)},${y(bottom[i]).toFixed(1)}`).reverse();
+    return { name: layer.name, color: layer.color, polygon: [...topPts, ...bottomPts].join(' ') };
+  });
+  return { layers, xLabels: trend.value.xLabels, baseY: y(0), maxLabel: formatBytes(max / 1.1) };
+});
+
+// 总流量大数字滚动动画
+const animatedBytes = ref(0);
+let countUpRaf = null;
+watch(
+  () => (remainingFirst.value ? totalTraffic.value.remaining : totalTraffic.value.used),
+  (target) => {
+    const from = animatedBytes.value;
+    const start = performance.now();
+    cancelAnimationFrame(countUpRaf);
+    const tick = (now) => {
+      const t = Math.min(1, (now - start) / 800);
+      animatedBytes.value = from + (target - from) * (1 - (1 - t) ** 3);
+      if (t < 1) countUpRaf = requestAnimationFrame(tick);
+    };
+    countUpRaf = requestAnimationFrame(tick);
+  },
+  { immediate: true }
+);
 
 // 节点分布（环形图）
 const DONUT_COLORS = ['#0d9488', '#0ea5e9', '#10b981', '#06b6d4', '#84cc16', '#3b82f6', '#94a3b8'];
@@ -654,7 +759,7 @@ const donut = computed(() => {
       <template v-if="totalTraffic.hasData">
         <div class="mt-2 flex items-center justify-between gap-4">
           <p class="min-w-0 tabular-nums text-gray-900 dark:text-white">
-            <span class="text-[38px] font-semibold leading-none tracking-tight sm:text-5xl">{{ formatBytes(remainingFirst ? totalTraffic.remaining : totalTraffic.used) }}</span>
+            <span class="text-[38px] font-semibold leading-none tracking-tight sm:text-5xl">{{ formatBytes(animatedBytes) }}</span>
             <span class="mt-1 block text-sm font-medium text-gray-400 sm:ml-1.5 sm:mt-0 sm:inline sm:text-base">/ {{ formatBytes(totalTraffic.total) }}</span>
           </p>
           <div v-if="isDashboard" class="relative shrink-0">
@@ -828,6 +933,44 @@ const donut = computed(() => {
         <p v-else class="mt-4 text-sm text-gray-400">暂无数据</p>
         </div>
       </div>
+      <div v-show="!isSectionHidden('pool')" :style="{ order: sectionOrderIndex('pool') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
+        <button class="flex w-full items-center gap-3 px-5 py-4 text-left sm:px-6" @click="toggleSection('pool')">
+          <span class="text-[15px] font-bold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">流量池构成</span>
+          <span class="ml-auto truncate text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.pool }}</span>
+          <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.pool }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
+        </button>
+        <div v-show="isDashboard || openSections.pool" class="px-5 pb-5 sm:px-6">
+          <div v-if="poolDonut.segments.length" class="mt-2 flex items-center gap-5">
+            <div class="relative shrink-0">
+              <svg width="124" height="124" viewBox="0 0 112 112" class="-rotate-90">
+                <circle cx="56" cy="56" r="42" fill="none" stroke-width="15" class="stroke-gray-100 dark:stroke-gray-800" />
+                <circle
+                  v-for="seg in poolDonut.segments"
+                  :key="seg.name"
+                  cx="56" cy="56" r="42" fill="none" stroke-width="15"
+                  :stroke="seg.color"
+                  :stroke-dasharray="seg.dash"
+                  :stroke-dashoffset="seg.offset"
+                >
+                  <title>{{ seg.name }}：剩余 {{ formatBytes(seg.remaining) }}（{{ seg.percent.toFixed(1) }}%）</title>
+                </circle>
+              </svg>
+              <div class="absolute inset-0 flex flex-col items-center justify-center px-3 text-center">
+                <span class="text-base font-bold tabular-nums leading-tight text-gray-900 dark:text-white">{{ formatBytes(poolDonut.total) }}</span>
+                <span class="mt-0.5 text-[11px] text-gray-400">总剩余</span>
+              </div>
+            </div>
+            <ul class="min-w-0 flex-1 space-y-1.5 text-sm">
+              <li v-for="seg in poolDonut.segments" :key="seg.name" class="flex items-center gap-2">
+                <span class="h-2.5 w-2.5 shrink-0 rounded-[3px]" :style="{ background: seg.color }"></span>
+                <span class="truncate text-gray-600 dark:text-gray-300">{{ seg.name }}</span>
+                <span class="ml-auto shrink-0 tabular-nums text-gray-400"><span class="font-semibold text-gray-700 dark:text-gray-200">{{ formatBytes(seg.remaining) }}</span> · {{ seg.percent.toFixed(1) }}%</span>
+              </li>
+            </ul>
+          </div>
+          <p v-else class="text-sm text-gray-400">暂无流量数据</p>
+        </div>
+      </div>
       <div v-show="!isSectionHidden('nodes')" :style="{ order: sectionOrderIndex('nodes') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
         <button class="flex w-full items-center gap-3 px-5 py-4 text-left sm:px-6" @click="toggleSection('nodes')">
           <span class="text-[15px] font-bold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">节点分布（按订阅）</span>
@@ -992,6 +1135,50 @@ const donut = computed(() => {
         <p v-if="!trend.points.length" class="mt-4 text-sm leading-relaxed text-gray-400">
           趋势数据记录中（已记录 {{ trend.recordedDays }} 天）。每天自动记一条，明天起这里会显示每日用量折线图和剩余可用天数估算。
         </p>
+        </div>
+      </div>
+      <div v-show="!isSectionHidden('stacked')" :style="{ order: sectionOrderIndex('stacked') }" class="section-wide border-t border-gray-100 first:border-t-0 dark:border-white/5">
+        <button class="flex w-full items-center gap-3 px-5 py-4 text-left sm:px-6" @click="toggleSection('stacked')">
+          <span class="text-[15px] font-bold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">各机场用量构成</span>
+          <span class="ml-auto truncate text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.stacked }}</span>
+          <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.stacked }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
+        </button>
+        <div v-show="isDashboard || openSections.stacked" class="px-5 pb-5 sm:px-6">
+          <template v-if="stackedChart.layers.length">
+            <svg viewBox="0 0 320 160" class="mx-auto block w-full max-w-2xl" role="img" aria-label="各机场用量堆叠面积图">
+              <text x="6" y="10" font-size="9" class="fill-gray-400">{{ stackedChart.maxLabel }}</text>
+              <polygon
+                v-for="layer in stackedChart.layers"
+                :key="layer.name"
+                :points="layer.polygon"
+                :fill="layer.color"
+                fill-opacity="0.75"
+                stroke="white"
+                stroke-width="0.75"
+              >
+                <title>{{ layer.name }}</title>
+              </polygon>
+              <line x1="6" x2="310" :y1="stackedChart.baseY" :y2="stackedChart.baseY" class="stroke-gray-200 dark:stroke-white/10" stroke-width="1" />
+              <text
+                v-for="(xl, i) in stackedChart.xLabels"
+                :key="i"
+                :x="xl.x" y="156"
+                font-size="9" text-anchor="middle"
+                class="fill-gray-400"
+              >{{ xl.label }}</text>
+            </svg>
+            <div class="mt-2 flex flex-wrap gap-1.5">
+              <span
+                v-for="layer in stackedChart.layers"
+                :key="layer.name"
+                class="flex items-center gap-1.5 rounded-full bg-gray-50 px-2.5 py-1 text-xs text-gray-600 dark:bg-white/5 dark:text-gray-300"
+              >
+                <span class="h-2 w-2 shrink-0 rounded-full" :style="{ background: layer.color }"></span>
+                <span class="max-w-28 truncate">{{ layer.name }}</span>
+              </span>
+            </div>
+          </template>
+          <p v-else class="text-sm leading-relaxed text-gray-400">数据记录中，攒够两天快照后这里会按机场分层显示每天用量构成。</p>
         </div>
       </div>
       <div v-show="!isSectionHidden('compare')" :style="{ order: sectionOrderIndex('compare') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
@@ -1254,6 +1441,26 @@ const donut = computed(() => {
 :global(.dark) .dashboard-grid > div {
   border-color: rgb(255 255 255 / 0.05);
   background: rgb(17 24 39 / 0.7);
+}
+/* 部件入场动画 */
+@keyframes widget-in {
+  from { opacity: 0; transform: translateY(10px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+.dashboard-grid > div {
+  animation: widget-in 0.5s ease both;
+}
+.dashboard-grid > div:nth-child(2) { animation-delay: 0.05s; }
+.dashboard-grid > div:nth-child(3) { animation-delay: 0.1s; }
+.dashboard-grid > div:nth-child(4) { animation-delay: 0.15s; }
+.dashboard-grid > div:nth-child(5) { animation-delay: 0.2s; }
+.dashboard-grid > div:nth-child(6) { animation-delay: 0.25s; }
+.dashboard-grid > div:nth-child(7) { animation-delay: 0.3s; }
+.dashboard-grid > div:nth-child(8) { animation-delay: 0.35s; }
+.dashboard-grid > div:nth-child(9) { animation-delay: 0.4s; }
+.dashboard-grid > div:nth-child(10) { animation-delay: 0.45s; }
+@media (prefers-reduced-motion: reduce) {
+  .dashboard-grid > div { animation: none; }
 }
 /* 仪表盘全展开，隐藏折叠箭头 */
 .dashboard-grid > div > button > svg:last-child {
