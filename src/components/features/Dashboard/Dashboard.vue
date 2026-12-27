@@ -434,14 +434,14 @@ const handleSaveNode = () => {
   <div v-if="isLoading" class="w-full max-w-(--breakpoint-xl) mx-auto p-4 sm:p-6 lg:p-8">
     <SkeletonLoader type="dashboard" />
   </div>
-  <div v-else class="mx-auto flex w-full max-w-(--breakpoint-xl) flex-col gap-4 p-4 sm:p-6 lg:flex-row lg:gap-8 lg:p-8">
+  <div v-else class="mx-auto flex w-full max-w-(--breakpoint-xl) flex-col gap-4 px-4 py-5 sm:px-6 sm:py-7 lg:flex-row lg:gap-8 lg:px-8">
     <!-- 侧边栏分类导航 -->
     <aside class="shrink-0 lg:w-52">
       <nav class="flex gap-1.5 overflow-x-auto pb-1 lg:sticky lg:top-8 lg:flex-col lg:overflow-visible lg:rounded-3xl lg:bg-white/80 lg:p-2 lg:ring-1 lg:ring-black/5 lg:dark:bg-gray-900/70 lg:dark:ring-white/5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <button
           v-for="item in NAV_ITEMS"
           :key="item.key"
-          class="shrink-0 rounded-full px-4 py-2 text-left transition-colors lg:rounded-2xl lg:px-4 lg:py-3"
+          class="shrink-0 rounded-full px-4 py-2.5 text-left transition-colors lg:rounded-2xl lg:px-4 lg:py-3"
           :class="activeView === item.key
             ? 'bg-teal-600 text-white lg:bg-teal-50 lg:text-teal-700 lg:dark:bg-teal-500/15 lg:dark:text-teal-300'
             : 'bg-white/80 text-gray-600 ring-1 ring-black/5 hover:bg-white dark:bg-gray-900/70 dark:text-gray-300 dark:ring-white/5 lg:bg-transparent lg:ring-0 lg:hover:bg-gray-50 lg:dark:hover:bg-white/5'"
@@ -471,8 +471,8 @@ const handleSaveNode = () => {
 
     <div class="min-w-0 flex-1">
     <!-- Header -->
-    <div class="mb-6 flex items-center justify-between">
-      <h1 class="text-[26px] font-bold tracking-tight text-gray-900 dark:text-white">{{ NAV_ITEMS.find(i => i.key === activeView)?.label }}</h1>
+    <div class="mb-5 flex items-center justify-between sm:mb-6">
+      <h1 class="text-[26px] font-bold tracking-tight text-gray-900 dark:text-white sm:text-3xl">{{ NAV_ITEMS.find(i => i.key === activeView)?.label }}</h1>
     </div>
 
     <!-- 数据总览：总流量 / 关键数字 / 图表 -->

@@ -81,7 +81,7 @@ onUnmounted(() => {
         <select
           :value="sortMode"
           @change="emit('updateSort', $event.target.value)"
-          class="text-sm px-3 py-1.5 rounded-lg bg-white/80 dark:bg-gray-800 ring-1 ring-black/5 dark:ring-white/10 text-gray-600 dark:text-gray-300 focus:outline-hidden"
+          class="text-sm px-3 py-2 rounded-lg bg-white/80 dark:bg-gray-800 ring-1 ring-black/5 dark:ring-white/10 text-gray-600 dark:text-gray-300 focus:outline-hidden"
           title="排序方式"
         >
           <option value="default">默认排序</option>
@@ -92,13 +92,13 @@ onUnmounted(() => {
         <select
           :value="itemsPerPage"
           @change="emit('updatePageSize', $event.target.value)"
-          class="text-sm px-2 sm:px-3 py-1.5 rounded-lg bg-white/80 dark:bg-gray-800 ring-1 ring-black/5 dark:ring-white/10 text-gray-600 dark:text-gray-300 focus:outline-hidden shrink-0"
+          class="text-sm px-2 sm:px-3 py-2 rounded-lg bg-white/80 dark:bg-gray-800 ring-1 ring-black/5 dark:ring-white/10 text-gray-600 dark:text-gray-300 focus:outline-hidden shrink-0"
           title="每页显示个数"
           aria-label="每页显示个数"
         >
           <option v-for="size in pageSizeOptions" :key="size" :value="size">{{ size }} 个/页</option>
         </select>
-        <button @click="handleAdd" class="text-sm font-semibold px-4 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white transition-colors shadow-xs shrink-0">新增</button>
+        <button @click="handleAdd" class="text-sm font-semibold px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white transition-colors shadow-xs shrink-0">新增</button>
         <div class="relative shrink-0" ref="subsMoreMenuRef">
           <button @click="showSubsMoreMenu = !showSubsMoreMenu" class="p-2.5 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors">
             <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-gray-600 dark:text-gray-300" viewBox="0 0 20 20" fill="currentColor"><path d="M6 10a2 2 0 11-4 0 2 2 0 014 0zM12 10a2 2 0 11-4 0 2 2 0 014 0zM16 12a2 2 0 100-4 2 2 0 000 4z" /></svg>

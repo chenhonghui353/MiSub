@@ -167,7 +167,7 @@ const regionRows = computed(() => {
   >
     <!-- 名称 + 使用率 -->
     <div class="flex items-start justify-between gap-3">
-      <p class="truncate text-[15px] font-semibold text-gray-800 dark:text-gray-100" :title="misub.name || '未命名订阅'">
+      <p class="truncate text-[15px] font-semibold text-gray-800 dark:text-gray-100 sm:text-base" :title="misub.name || '未命名订阅'">
         {{ misub.name || '未命名订阅' }}
       </p>
       <div class="flex shrink-0 items-center gap-1">

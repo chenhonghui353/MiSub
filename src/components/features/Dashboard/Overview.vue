@@ -183,6 +183,7 @@ const trend = computed(() => {
           .filter((v, i, a) => a.indexOf(v) === i)
           .map((i) => ({ x: x(i), label: chartPoints[i].label })),
     maxBytes: recent.length ? max : 0,
+    scaleMax,
     avgDaily,
     estDays,
     estDate: formatEstDate(estDays),
@@ -197,6 +198,65 @@ const activeTrendPoint = computed(() =>
   || trend.value.points[trend.value.points.length - 1]
   || null
 );
+// 折线图拖动/悬停查看：按指针横坐标找最近的点
+const onTrendScrub = (event) => {
+  const pts = trend.value.points;
+  if (!pts.length) return;
+  const rect = event.currentTarget.getBoundingClientRect();
+  const vx = ((event.clientX - rect.left) / rect.width) * 320;
+  let nearest = pts[0];
+  for (const pt of pts) {
+    if (Math.abs(pt.x - vx) < Math.abs(nearest.x - vx)) nearest = pt;
+  }
+  selectedTrendDate.value = nearest.date;
+};
+// 各机场分线叠加（与总线共用纵轴）
+const showSubLines = ref(localStorage.getItem('misubShowSubLines') === '1');
+const toggleSubLines = () => {
+  showSubLines.value = !showSubLines.value;
+  localStorage.setItem('misubShowSubLines', showSubLines.value ? '1' : '0');
+  if (!showSubLines.value) highlightedLine.value = null;
+};
+const highlightedLine = ref(null);
+const SUB_LINE_COLORS = ['#0ea5e9', '#f59e0b', '#ec4899', '#8b5cf6', '#22c55e', '#f97316', '#64748b', '#eab308'];
+const trendSubLines = computed(() => {
+  const dates = trend.value.points.map((pt) => pt.date);
+  if (!dates.length || !trend.value.scaleMax) return [];
+  const points = [...props.history].filter((h) => h.subs).sort((a, b) => a.date.localeCompare(b.date));
+  const byDate = new Map();
+  for (let i = 1; i < points.length; i++) {
+    const gapDays = Math.max(1, Math.round((new Date(points[i].date) - new Date(points[i - 1].date)) / 86400000));
+    const row = {};
+    for (const [id, cur] of Object.entries(points[i].subs)) {
+      const prev = points[i - 1].subs?.[id];
+      if (!prev) continue;
+      const diff = cur.used - prev.used;
+      if (diff > 0) row[id] = { name: cur.name || '未命名订阅', bytes: diff / gapDays };
+    }
+    byDate.set(points[i].date, row);
+  }
+  const totals = new Map();
+  for (const date of dates) {
+    for (const [id, v] of Object.entries(byDate.get(date) || {})) {
+      const cur = totals.get(id) || { id, name: v.name, bytes: 0 };
+      cur.bytes += v.bytes;
+      cur.name = v.name;
+      totals.set(id, cur);
+    }
+  }
+  const y = (v) => 20 + (1 - v / trend.value.scaleMax) * 120;
+  return [...totals.values()]
+    .sort((a, b) => b.bytes - a.bytes)
+    .slice(0, SUB_LINE_COLORS.length)
+    .map((sub, idx) => ({
+      id: sub.id,
+      name: sub.name,
+      color: SUB_LINE_COLORS[idx],
+      polyline: trend.value.points
+        .map((pt) => `${pt.x.toFixed(1)},${y(byDate.get(pt.date)?.[sub.id]?.bytes || 0).toFixed(1)}`)
+        .join(' '),
+    }));
+});
 
 // 每日订阅流量排行：相邻快照各订阅用量差，按天分组（间隔>1天取日均）
 const dailyRankings = computed(() => {
@@ -523,7 +583,7 @@ const donut = computed(() => {
 </script>
 
 <template>
-  <section class="mb-8 space-y-4">
+  <section class="mx-auto mb-8 w-full max-w-3xl space-y-4 sm:space-y-5">
     <!-- 状态一句话 + 更新时间 -->
     <div class="flex items-center justify-between gap-3 rounded-full bg-white/80 py-2 pl-4 pr-4 ring-1 ring-black/5 dark:bg-gray-900/70 dark:ring-white/5">
       <p class="flex min-w-0 items-center gap-2 text-sm font-medium" :class="statusLine.ok ? 'text-gray-700 dark:text-gray-200' : 'text-amber-600 dark:text-amber-400'">
@@ -544,7 +604,7 @@ const donut = computed(() => {
       </div>
       <template v-if="totalTraffic.hasData">
         <p class="mt-2 tabular-nums text-gray-900 dark:text-white">
-          <span class="text-[42px] font-semibold leading-none tracking-tight">{{ formatBytes(remainingFirst ? totalTraffic.remaining : totalTraffic.used) }}</span>
+          <span class="text-[42px] font-semibold leading-none tracking-tight sm:text-5xl">{{ formatBytes(remainingFirst ? totalTraffic.remaining : totalTraffic.used) }}</span>
           <span class="ml-1.5 text-base font-medium text-gray-400">/ {{ formatBytes(totalTraffic.total) }}</span>
         </p>
         <div class="mt-4 h-2.5 overflow-hidden rounded-full bg-emerald-100 dark:bg-emerald-500/15">
@@ -579,7 +639,7 @@ const donut = computed(() => {
       >
         <p class="text-[13px] font-medium text-gray-500 dark:text-gray-400">{{ stat.label }}</p>
         <p
-          class="mt-1 text-[28px] font-semibold leading-tight tabular-nums tracking-tight"
+          class="mt-1 text-[28px] font-semibold leading-tight tabular-nums tracking-tight sm:text-[32px]"
           :class="stat.warn ? 'text-amber-600 dark:text-amber-400' : 'text-gray-900 dark:text-white'"
         >
           {{ stat.value }}
@@ -667,8 +727,8 @@ const donut = computed(() => {
     <div v-show="visibleSectionCount > 0" class="flex flex-col overflow-hidden rounded-3xl bg-white/90 shadow-sm ring-1 ring-black/5 dark:bg-gray-900/70 dark:ring-white/5">
       <div v-show="!isSectionHidden('usage')" :style="{ order: sectionOrderIndex('usage') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
         <button class="flex w-full items-center gap-3 px-5 py-4 text-left sm:px-6" @click="toggleSection('usage')">
-          <span class="text-[15px] font-semibold text-gray-800 dark:text-gray-100">各订阅流量使用率</span>
-          <span class="ml-auto truncate text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300">{{ sectionSummaries.usage }}</span>
+          <span class="text-[15px] font-semibold text-gray-800 dark:text-gray-100 sm:text-base">各订阅流量使用率</span>
+          <span class="ml-auto truncate text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.usage }}</span>
           <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.usage }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
         </button>
         <div v-show="openSections.usage" class="px-5 pb-5 sm:px-6">
@@ -695,8 +755,8 @@ const donut = computed(() => {
       </div>
       <div v-show="!isSectionHidden('nodes')" :style="{ order: sectionOrderIndex('nodes') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
         <button class="flex w-full items-center gap-3 px-5 py-4 text-left sm:px-6" @click="toggleSection('nodes')">
-          <span class="text-[15px] font-semibold text-gray-800 dark:text-gray-100">节点分布（按订阅）</span>
-          <span class="ml-auto truncate text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300">{{ sectionSummaries.nodes }}</span>
+          <span class="text-[15px] font-semibold text-gray-800 dark:text-gray-100 sm:text-base">节点分布（按订阅）</span>
+          <span class="ml-auto truncate text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.nodes }}</span>
           <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.nodes }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
         </button>
         <div v-show="openSections.nodes" class="px-5 pb-5 sm:px-6">
@@ -735,18 +795,47 @@ const donut = computed(() => {
       </div>
       <div v-show="!isSectionHidden('trend')" :style="{ order: sectionOrderIndex('trend') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
         <button class="flex w-full items-center gap-3 px-5 py-4 text-left sm:px-6" @click="toggleSection('trend')">
-          <span class="text-[15px] font-semibold text-gray-800 dark:text-gray-100">每日流量用量</span>
-          <span class="ml-auto truncate text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300">{{ sectionSummaries.trend }}</span>
+          <span class="text-[15px] font-semibold text-gray-800 dark:text-gray-100 sm:text-base">每日流量用量</span>
+          <span class="ml-auto truncate text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.trend }}</span>
           <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.trend }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
         </button>
         <div v-show="openSections.trend" class="px-5 pb-5 sm:px-6">
-        <svg v-if="trend.points.length" viewBox="0 0 320 160" class="mt-3 w-full" role="img" aria-label="每日流量用量折线图">
+        <div v-if="trend.points.length" class="mt-3 flex items-center justify-between gap-3">
+          <button
+            class="rounded-full px-3 py-1 text-xs font-medium transition-colors"
+            :class="showSubLines ? 'bg-teal-600 text-white' : 'bg-gray-100 text-gray-500 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-400'"
+            @click="toggleSubLines"
+          >各机场分线</button>
+          <span class="text-[11px] text-gray-400">在图上拖动可查看每天数据</span>
+        </div>
+        <svg
+          v-if="trend.points.length"
+          viewBox="0 0 320 160"
+          class="mx-auto mt-1 block w-full max-w-2xl touch-pan-y select-none"
+          role="img" aria-label="每日流量用量折线图"
+          @pointerdown="onTrendScrub"
+          @pointermove="onTrendScrub"
+        >
           <g v-for="g in trend.grid" :key="g.label">
             <line x1="6" x2="310" :y1="g.y" :y2="g.y" stroke-dasharray="3 3" class="stroke-gray-200 dark:stroke-white/10" stroke-width="1" />
             <text x="6" :y="g.y - 3" font-size="9" class="fill-gray-400">{{ g.label }}</text>
           </g>
           <line x1="6" x2="310" :y1="trend.baseY" :y2="trend.baseY" class="stroke-gray-200 dark:stroke-white/10" stroke-width="1" />
           <polygon v-if="trend.area" :points="trend.area" class="fill-emerald-400/15 dark:fill-emerald-500/10" />
+          <g v-if="showSubLines">
+            <polyline
+              v-for="line in trendSubLines"
+              :key="line.id"
+              :points="line.polyline"
+              fill="none"
+              :stroke="line.color"
+              :stroke-width="highlightedLine === line.id ? 2.5 : 1.5"
+              :opacity="highlightedLine && highlightedLine !== line.id ? 0.15 : 0.85"
+              stroke-linejoin="round"
+              stroke-linecap="round"
+              class="transition-opacity duration-300"
+            />
+          </g>
           <g v-if="trend.avgY !== null">
             <line x1="6" x2="310" :y1="trend.avgY" :y2="trend.avgY" stroke-dasharray="5 4" class="stroke-gray-400/70" stroke-width="1" />
             <text x="310" :y="trend.avgY - 3" font-size="9" text-anchor="end" class="fill-gray-400">日均 {{ formatBytes(trend.avgDaily) }}</text>
@@ -801,6 +890,18 @@ const donut = computed(() => {
             class="fill-gray-400"
           >{{ xl.label }}</text>
         </svg>
+        <div v-if="showSubLines && trendSubLines.length" class="mt-1 flex flex-wrap gap-1.5">
+          <button
+            v-for="line in trendSubLines"
+            :key="line.id"
+            class="flex items-center gap-1.5 rounded-full px-2.5 py-1 text-xs transition-colors"
+            :class="highlightedLine === line.id ? 'bg-teal-50 font-medium text-teal-700 ring-1 ring-teal-600/30 dark:bg-teal-500/10 dark:text-teal-300' : 'bg-gray-50 text-gray-600 hover:bg-gray-100 dark:bg-white/5 dark:text-gray-300'"
+            @click="highlightedLine = highlightedLine === line.id ? null : line.id"
+          >
+            <span class="h-2 w-2 shrink-0 rounded-full" :style="{ background: line.color }"></span>
+            <span class="max-w-28 truncate">{{ line.name }}</span>
+          </button>
+        </div>
         <div v-if="activeTrendPoint" class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-2xl bg-teal-50/80 px-3.5 py-2.5 dark:bg-teal-500/10">
           <span class="text-sm font-semibold tabular-nums text-gray-800 dark:text-gray-100">{{ activeTrendPoint.label }}</span>
           <span class="text-base font-bold tabular-nums text-teal-700 dark:text-teal-300">{{ formatBytes(activeTrendPoint.bytes) }}</span>
@@ -808,7 +909,7 @@ const donut = computed(() => {
             {{ activeTrendPoint.bytes >= trend.avgDaily ? '比日均高' : '比日均低' }} {{ formatBytes(Math.abs(activeTrendPoint.bytes - trend.avgDaily)) }}（{{ Math.abs(Math.round((activeTrendPoint.bytes / trend.avgDaily - 1) * 100)) }}%）
           </span>
           <span v-if="activeTrendPoint.anomaly" class="text-xs font-medium text-amber-600 dark:text-amber-400">异常偏高</span>
-          <span class="ml-auto text-[11px] text-gray-400">点折线上的点切换日期</span>
+          <span class="ml-auto text-[11px] text-gray-400">拖动折线切换日期</span>
         </div>
         <p v-if="trend.points.length && trend.estDate" class="mt-2 text-xs tabular-nums text-gray-400">
           近 7 天日均 {{ formatBytes(trend.avgDaily) }} · 剩余 {{ formatBytes(totalTraffic.remaining) }} · 预计 {{ trend.estDate }} 耗尽（约 {{ trend.estDays }} 天后）<span v-if="trend.points.some((pt) => pt.anomaly)"> · 橙色点为异常偏高</span>
@@ -820,8 +921,8 @@ const donut = computed(() => {
       </div>
       <div v-show="!isSectionHidden('compare')" :style="{ order: sectionOrderIndex('compare') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
         <button class="flex w-full items-center gap-3 px-5 py-4 text-left sm:px-6" @click="toggleSection('compare')">
-          <span class="text-[15px] font-semibold text-gray-800 dark:text-gray-100">用量环比</span>
-          <span class="ml-auto truncate text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300">{{ sectionSummaries.compare }}</span>
+          <span class="text-[15px] font-semibold text-gray-800 dark:text-gray-100 sm:text-base">用量环比</span>
+          <span class="ml-auto truncate text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.compare }}</span>
           <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.compare }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
         </button>
         <div v-show="openSections.compare" class="px-5 pb-5 sm:px-6">
@@ -846,8 +947,8 @@ const donut = computed(() => {
       </div>
       <div v-show="!isSectionHidden('ranking')" :style="{ order: sectionOrderIndex('ranking') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
         <button class="flex w-full items-center gap-3 px-5 py-4 text-left sm:px-6" @click="toggleSection('ranking')">
-          <span class="text-[15px] font-semibold text-gray-800 dark:text-gray-100">订阅流量排行</span>
-          <span class="ml-auto truncate text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300">{{ sectionSummaries.ranking }}</span>
+          <span class="text-[15px] font-semibold text-gray-800 dark:text-gray-100 sm:text-base">订阅流量排行</span>
+          <span class="ml-auto truncate text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.ranking }}</span>
           <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.ranking }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
         </button>
         <div v-show="openSections.ranking" class="px-5 pb-5 sm:px-6">
@@ -900,8 +1001,8 @@ const donut = computed(() => {
       </div>
       <div v-show="!isSectionHidden('heatmap')" :style="{ order: sectionOrderIndex('heatmap') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
         <button class="flex w-full items-center gap-3 px-5 py-4 text-left sm:px-6" @click="toggleSection('heatmap')">
-          <span class="text-[15px] font-semibold text-gray-800 dark:text-gray-100">流量日历</span>
-          <span class="ml-auto truncate text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300">{{ sectionSummaries.heatmap }}</span>
+          <span class="text-[15px] font-semibold text-gray-800 dark:text-gray-100 sm:text-base">流量日历</span>
+          <span class="ml-auto truncate text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.heatmap }}</span>
           <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.heatmap }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
         </button>
         <div v-show="openSections.heatmap" class="px-5 pb-5 sm:px-6">
@@ -939,8 +1040,8 @@ const donut = computed(() => {
       </div>
       <div v-show="!isSectionHidden('forecast')" :style="{ order: sectionOrderIndex('forecast') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
         <button class="flex w-full items-center gap-3 px-5 py-4 text-left sm:px-6" @click="toggleSection('forecast')">
-          <span class="text-[15px] font-semibold text-gray-800 dark:text-gray-100">流量耗尽预测</span>
-          <span class="ml-auto truncate text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300">{{ sectionSummaries.forecast }}</span>
+          <span class="text-[15px] font-semibold text-gray-800 dark:text-gray-100 sm:text-base">流量耗尽预测</span>
+          <span class="ml-auto truncate text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.forecast }}</span>
           <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.forecast }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
         </button>
         <div v-show="openSections.forecast" class="px-5 pb-5 sm:px-6">
@@ -968,8 +1069,8 @@ const donut = computed(() => {
       </div>
       <div v-show="!isSectionHidden('region')" :style="{ order: sectionOrderIndex('region') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
         <button class="flex w-full items-center gap-3 px-5 py-4 text-left sm:px-6" @click="toggleSection('region')">
-          <span class="text-[15px] font-semibold text-gray-800 dark:text-gray-100">节点地区分布</span>
-          <span class="ml-auto truncate text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300">{{ sectionSummaries.region }}</span>
+          <span class="text-[15px] font-semibold text-gray-800 dark:text-gray-100 sm:text-base">节点地区分布</span>
+          <span class="ml-auto truncate text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.region }}</span>
           <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.region }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
         </button>
         <div v-show="openSections.region" class="px-5 pb-5 sm:px-6">
