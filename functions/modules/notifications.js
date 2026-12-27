@@ -5,6 +5,11 @@
 
 import { formatBytes } from './utils.js';
 import { KV_KEY_SUBS, KV_KEY_SETTINGS, DEFAULT_SETTINGS, SYSTEM_CONSTANTS } from './config.js';
+import {
+    KV_KEY_TRAFFIC_HISTORY,
+    beijingParts,
+    recordHourlyTrafficSnapshot,
+} from './traffic-history.js';
 
 /**
  * 发送Telegram基础通知
@@ -169,11 +174,108 @@ export async function checkAndNotify(sub, settings, env) {
 }
 
 /**
+ * 每小时轻量记录：只拉各订阅的流量响应头，不拉节点、不发通知。
+ * 凌晨 00:10 仍走下方完整定时任务，其余整点走这里。
+ */
+async function handleHourlyCronTrigger(env) {
+    const { StorageFactory } = await import('../storage-adapter.js');
+    const storageAdapter = StorageFactory.createAdapter(env, await StorageFactory.getStorageType(env));
+    const originalSubs = await storageAdapter.get(KV_KEY_SUBS) || [];
+    const allSubs = JSON.parse(JSON.stringify(originalSubs));
+    const candidates = allSubs.filter((sub) => sub.enabled && sub.url?.startsWith('http'));
+
+    const results = await Promise.all(candidates.map(async (sub) => {
+        const controller = new AbortController();
+        const timeoutId = setTimeout(() => controller.abort(), 8000);
+        try {
+            const response = await fetch(new Request(sub.url, {
+                headers: { 'User-Agent': 'clash-verge/v2.4.3' },
+                redirect: 'follow',
+                cf: { insecureSkipVerify: true },
+                signal: controller.signal,
+            }));
+            const header = response.headers.get('subscription-userinfo');
+            try { await response.body?.cancel(); } catch { /* 响应体不需要读取 */ }
+            if (!response.ok || !header) return false;
+
+            const info = {};
+            header.split(';').forEach((part) => {
+                const [key, value] = part.trim().split('=');
+                if (key && value) info[key] = /^\d+$/.test(value) ? Number(value) : value;
+            });
+            const upload = Number(info.upload || 0);
+            const download = Number(info.download || 0);
+            const total = Number(info.total || 0);
+            if (![upload, download, total].every(Number.isFinite) || total <= 0) return false;
+
+            sub.userInfo = { ...info, upload, download, total };
+            return true;
+        } catch (error) {
+            console.error(`[Hourly Cron] Traffic request failed for ${sub.name || '未命名'}:`, error.message);
+            return false;
+        } finally {
+            clearTimeout(timeoutId);
+        }
+    }));
+
+    const updatedCount = results.filter(Boolean).length;
+    const failedCount = results.length - updatedCount;
+    // 不回写订阅表，避免整点记录与用户正在保存的订阅编辑互相覆盖。
+
+    const REASONABLE_LIMIT = 10 * 1024 ** 5;
+    let totalUsed = 0;
+    let total = 0;
+    const subs = {};
+    for (const sub of candidates) {
+        const info = sub.userInfo;
+        if (!info || !(info.total > 0) || info.total >= REASONABLE_LIMIT) continue;
+        const used = (info.upload || 0) + (info.download || 0);
+        totalUsed += used;
+        total += info.total;
+        subs[sub.id] = { name: sub.name || '', used, total: info.total };
+    }
+
+    const timestamp = Date.now();
+    let recorded = false;
+    if (updatedCount > 0 && total > 0 && env.MISUB_KV) {
+        await recordHourlyTrafficSnapshot(env, {
+            timestamp,
+            totalUsed,
+            total,
+            remaining: Math.max(0, total - totalUsed),
+            subs,
+            source: 'cron-hourly',
+        });
+        recorded = true;
+    }
+
+    const summary = {
+        success: true,
+        mode: 'hourly',
+        recorded,
+        recordedAt: new Date(timestamp).toISOString(),
+        summary: {
+            total: candidates.length,
+            updated: updatedCount,
+            failed: failedCount,
+        },
+    };
+    console.log('[Hourly Cron] Completed:', summary.summary);
+    return new Response(JSON.stringify(summary), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+    });
+}
+
+/**
  * 处理定时任务的通知更新
  * @param {Object} env - Cloudflare环境
  * @returns {Promise<Response>}
  */
 export async function handleCronTrigger(env) {
+    if (beijingParts().hour !== 0) {
+        return handleHourlyCronTrigger(env);
+    }
     const { StorageFactory } = await import('../storage-adapter.js');
     const { checkAndNotify } = await import('./notifications.js');
 
@@ -305,13 +407,23 @@ export async function handleCronTrigger(env) {
                 }
             }
             if (total > 0) {
-                const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' }).format(new Date());
-                const history = (await env.MISUB_KV.get('traffic_history_v1', 'json')) || [];
-                const entry = { date, totalUsed, total, remaining: Math.max(0, total - totalUsed), subs, updatedAt: new Date().toISOString() };
+                const timestamp = Date.now();
+                const { date } = beijingParts(timestamp);
+                const remaining = Math.max(0, total - totalUsed);
+                const history = (await env.MISUB_KV.get(KV_KEY_TRAFFIC_HISTORY, 'json')) || [];
+                const entry = { date, totalUsed, total, remaining, subs, updatedAt: new Date(timestamp).toISOString() };
                 const idx = history.findIndex((h) => h.date === date);
                 if (idx >= 0) history[idx] = entry; else history.push(entry);
                 history.sort((a, b) => a.date.localeCompare(b.date));
-                await env.MISUB_KV.put('traffic_history_v1', JSON.stringify(history.slice(-90)));
+                await env.MISUB_KV.put(KV_KEY_TRAFFIC_HISTORY, JSON.stringify(history.slice(-90)));
+                await recordHourlyTrafficSnapshot(env, {
+                    timestamp,
+                    totalUsed,
+                    total,
+                    remaining,
+                    subs,
+                    source: 'cron-daily',
+                });
                 console.log(`[Cron] Traffic snapshot recorded for ${date}`);
             }
         }

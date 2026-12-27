@@ -6,6 +6,7 @@ const props = defineProps({
   manualNodeCount: { type: Number, default: 0 },
   profileCount: { type: Number, default: 0 },
   history: { type: Array, default: () => [] },
+  periodUsage: { type: Object, default: null },
   lastUpdated: { type: Number, default: null },
   isRefreshing: { type: Boolean, default: false },
   regionDistribution: { type: Object, default: null },
@@ -178,11 +179,13 @@ const trend = computed(() => {
     avgY: avgDaily > 0 ? y(avgDaily) : null,
     baseY,
     showValues: recent.length <= 7,
-    xLabels: recent.length === 1
-      ? [{ x: W / 2, label: chartPoints[0].label }]
-      : [0, Math.floor((recent.length - 1) / 2), recent.length - 1]
-          .filter((v, i, a) => a.indexOf(v) === i)
-          .map((i) => ({ x: x(i), label: chartPoints[i].label })),
+    xLabels: recent.length === 0
+      ? []
+      : recent.length === 1
+        ? [{ x: W / 2, label: chartPoints[0].label }]
+        : [0, Math.floor((recent.length - 1) / 2), recent.length - 1]
+            .filter((v, i, a) => a.indexOf(v) === i)
+            .map((i) => ({ x: x(i), label: chartPoints[i].label })),
     maxBytes: recent.length ? max : 0,
     scaleMax,
     avgDaily,
@@ -397,6 +400,43 @@ const comparisons = computed(() => {
   });
 });
 
+// 一天内时段消耗：后端按小时快照分配到凌晨 / 上午 / 下午 / 晚上
+const PERIOD_RANGE_KEYS = ['today', 'yesterday', 'last7', 'last30'];
+const savedPeriodRange = localStorage.getItem('misubPeriodRange');
+const periodRange = ref(PERIOD_RANGE_KEYS.includes(savedPeriodRange) ? savedPeriodRange : 'today');
+const setPeriodRange = (key) => {
+  periodRange.value = key;
+  localStorage.setItem('misubPeriodRange', key);
+};
+const activePeriod = computed(() =>
+  props.periodUsage?.ranges?.find((range) => range.key === periodRange.value)
+  || props.periodUsage?.ranges?.[0]
+  || null
+);
+const todayPeriod = computed(() =>
+  props.periodUsage?.ranges?.find((range) => range.key === 'today') || null
+);
+const periodMaxBytes = computed(() =>
+  Math.max(...(activePeriod.value?.buckets || []).map((bucket) => bucket.bytes), 1)
+);
+const periodBucketColors = {
+  night: '#64748b',
+  morning: '#2dd4bf',
+  afternoon: '#14b8a6',
+  evening: '#0f766e',
+};
+const formatPeriodRecordTime = (timestamp) => {
+  if (!timestamp) return '';
+  return new Intl.DateTimeFormat('zh-CN', {
+    timeZone: 'Asia/Shanghai',
+    month: 'numeric',
+    day: 'numeric',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  }).format(new Date(timestamp));
+};
+
 // 流量日历热力图：近 13 周，一格一天
 const heatmap = computed(() => {
   const byDate = new Map(dailySeries.value.map((d) => [d.date, d.bytes]));
@@ -523,6 +563,7 @@ const SECTION_DEFS = [
   { key: 'usage', label: '各订阅流量使用率' },
   { key: 'nodes', label: '节点分布（按订阅）' },
   { key: 'trend', label: '每日流量用量' },
+  { key: 'periods', label: '时段流量消耗' },
   { key: 'compare', label: '用量环比' },
   { key: 'ranking', label: '订阅流量排行' },
   { key: 'heatmap', label: '流量日历' },
@@ -536,7 +577,16 @@ const loadLayout = () => {
     if (!saved) return { ...DEFAULT_LAYOUT };
     const known = new Set(SECTION_DEFS.map((d) => d.key));
     const order = (Array.isArray(saved.order) ? saved.order : []).filter((k) => known.has(k));
-    for (const d of SECTION_DEFS) if (!order.includes(d.key)) order.push(d.key);
+    for (const d of SECTION_DEFS) {
+      if (order.includes(d.key)) continue;
+      if (d.key === 'periods') {
+        const trendIndex = order.indexOf('trend');
+        if (trendIndex >= 0) order.splice(trendIndex + 1, 0, d.key);
+        else order.push(d.key);
+      } else {
+        order.push(d.key);
+      }
+    }
     const hidden = (Array.isArray(saved.hidden) ? saved.hidden : []).filter((k) => known.has(k));
     return { order, hidden, trafficFirst: saved.trafficFirst === 'remaining' ? 'remaining' : 'used' };
   } catch {
@@ -584,6 +634,9 @@ const sectionSummaries = computed(() => ({
   trend: trend.value.avgDaily > 0
     ? `日均 ${formatBytes(trend.value.avgDaily)}${trend.value.estDate ? ` · 预计 ${trend.value.estDate} 耗尽` : ''}`
     : `已记录 ${trend.value.recordedDays} 天`,
+  periods: todayPeriod.value?.total > 0
+    ? `今日 ${formatBytes(todayPeriod.value.total)}`
+    : (props.periodUsage?.entryCount ? '记录中' : '等待首次记录'),
   compare: comparisons.value.length && comparisons.value[0].pct !== null
     ? `日环比 ${comparisons.value[0].pct >= 0 ? '+' : ''}${comparisons.value[0].pct.toFixed(0)}%`
     : '数据记录中',
@@ -1013,6 +1066,78 @@ const donut = computed(() => {
         </p>
         </div>
       </div>
+      <div v-show="!isSectionHidden('periods')" :style="{ order: sectionOrderIndex('periods') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
+        <button class="flex w-full items-center gap-3 px-5 py-4 text-left sm:px-6" @click="toggleSection('periods')">
+          <span class="text-[15px] font-semibold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">时段流量消耗</span>
+          <span class="ml-auto truncate text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.periods }}</span>
+          <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.periods }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
+        </button>
+        <div v-show="isDashboard || openSections.periods" class="px-5 pb-5 sm:px-6">
+          <template v-if="activePeriod">
+            <div class="inline-flex max-w-full overflow-x-auto rounded-full bg-gray-100 p-0.5 dark:bg-gray-800">
+              <button
+                v-for="range in periodUsage.ranges"
+                :key="range.key"
+                class="shrink-0 rounded-full px-3.5 py-1 text-xs transition-colors"
+                :class="periodRange === range.key ? 'bg-white font-medium text-gray-800 shadow-sm dark:bg-gray-700 dark:text-white' : 'text-gray-500 dark:text-gray-400'"
+                :aria-pressed="periodRange === range.key"
+                @click="setPeriodRange(range.key)"
+              >{{ range.label }}</button>
+            </div>
+
+            <div class="mt-4 flex flex-wrap items-baseline gap-x-2 gap-y-1">
+              <span class="text-sm text-gray-500 dark:text-gray-400">{{ activePeriod.label }}共消耗</span>
+              <span class="text-2xl font-bold tabular-nums tracking-tight text-gray-900 dark:text-white">{{ formatBytes(activePeriod.total) }}</span>
+              <span v-if="activePeriod.peakBucketKey" class="text-xs font-medium text-teal-700 dark:text-teal-300">
+                {{ activePeriod.buckets.find((bucket) => bucket.key === activePeriod.peakBucketKey)?.label }}用得最多
+              </span>
+            </div>
+
+            <p v-if="activePeriod.recordedHours === 0" class="mt-3 rounded-2xl bg-teal-50/80 px-3.5 py-2.5 text-sm leading-relaxed text-teal-800 dark:bg-teal-500/10 dark:text-teal-200">
+              <template v-if="!periodUsage.entryCount">每小时的第 10 分钟自动记录，打开页面刷新也会记一次；攒到两次记录后这里开始统计。</template>
+              <template v-else-if="periodUsage.entryCount < 2">已记下当前基线，下一次整点记录后就能算出这一时段用了多少。</template>
+              <template v-else>这个范围还没有足够的小时记录，数据会从现在开始积累。</template>
+            </p>
+
+            <div class="mt-4 space-y-3.5">
+              <div v-for="bucket in activePeriod.buckets" :key="bucket.key">
+                <div class="flex items-baseline gap-2">
+                  <span class="text-sm font-semibold text-gray-700 dark:text-gray-200">{{ bucket.label }}</span>
+                  <span class="text-[11px] tabular-nums text-gray-400">{{ bucket.range }}</span>
+                  <span v-if="bucket.hasData" class="ml-auto shrink-0 text-sm font-semibold tabular-nums text-gray-800 dark:text-gray-100">
+                    {{ formatBytes(bucket.bytes) }}
+                    <span class="ml-1 text-xs font-medium text-gray-400">{{ bucket.share.toFixed(1) }}%</span>
+                  </span>
+                  <span v-else class="ml-auto shrink-0 text-xs text-gray-400">未记录</span>
+                </div>
+                <div class="mt-1.5 h-2 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
+                  <div
+                    class="h-full rounded-full transition-all duration-500"
+                    :style="{
+                      width: bucket.hasData ? Math.max(2, (bucket.bytes / periodMaxBytes) * 100) + '%' : '0%',
+                      backgroundColor: periodBucketColors[bucket.key],
+                      opacity: activePeriod.peakBucketKey === bucket.key ? 1 : 0.72,
+                    }"
+                  ></div>
+                </div>
+                <p
+                  v-if="bucket.hasData && ((activePeriod.key === 'last7' || activePeriod.key === 'last30') ? bucket.dailyAverageBytes : bucket.recordedHours < 6)"
+                  class="mt-1 text-[11px] tabular-nums text-gray-400"
+                >
+                  <template v-if="activePeriod.key === 'last7' || activePeriod.key === 'last30'">日均 {{ formatBytes(bucket.dailyAverageBytes) }} · </template>已记录 {{ bucket.recordedHours }} 小时
+                </p>
+              </div>
+            </div>
+
+            <p class="mt-4 text-[11px] leading-relaxed tabular-nums text-gray-400">
+              已记录 {{ activePeriod.recordedHours }} 小时 · 覆盖约 {{ activePeriod.coveragePercent.toFixed(0) }}%
+              <span v-if="periodUsage.lastRecordAt"> · 最近记录 {{ formatPeriodRecordTime(periodUsage.lastRecordAt) }}</span>
+              <span v-if="activePeriod.coveragePercent < 80"> · 数据刚开始积累，覆盖率会慢慢变高</span>
+            </p>
+          </template>
+          <p v-else class="text-sm leading-relaxed text-gray-400">时段数据加载中，每小时的第 10 分钟会自动记录一次。</p>
+        </div>
+      </div>
       <div v-show="!isSectionHidden('compare')" :style="{ order: sectionOrderIndex('compare') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
         <button class="flex w-full items-center gap-3 px-5 py-4 text-left sm:px-6" @click="toggleSection('compare')">
           <span class="text-[15px] font-semibold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">用量环比</span>
@@ -1291,6 +1416,7 @@ const donut = computed(() => {
 .dashboard-grid > div:nth-child(8) { animation-delay: 0.35s; }
 .dashboard-grid > div:nth-child(9) { animation-delay: 0.4s; }
 .dashboard-grid > div:nth-child(10) { animation-delay: 0.45s; }
+.dashboard-grid > div:nth-child(11) { animation-delay: 0.5s; }
 @media (prefers-reduced-motion: reduce) {
   .dashboard-grid > div { animation: none; }
 }

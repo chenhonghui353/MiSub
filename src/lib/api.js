@@ -252,14 +252,17 @@ export async function testSubscription(url, userAgent) {
     }
 }
 
-/** 流量历史快照（趋势图数据） */
+/** 流量历史快照（每日趋势 + 一天内时段消耗） */
 export async function fetchTrafficHistory() {
     try {
         const res = await fetch('/api/traffic_history');
-        if (!res.ok) return [];
+        if (!res.ok) return { history: [], periodUsage: null };
         const data = await res.json();
-        return Array.isArray(data.history) ? data.history : [];
-    } catch { return []; }
+        return {
+            history: Array.isArray(data.history) ? data.history : [],
+            periodUsage: data.periodUsage || null,
+        };
+    } catch { return { history: [], periodUsage: null }; }
 }
 
 export async function recordTrafficSnapshot({ totalUsed, total, remaining, subs }) {
@@ -271,7 +274,11 @@ export async function recordTrafficSnapshot({ totalUsed, total, remaining, subs 
         });
         if (!res.ok) return null;
         const data = await res.json();
-        return Array.isArray(data.history) ? data.history : null;
+        if (!Array.isArray(data.history)) return null;
+        return {
+            history: data.history,
+            periodUsage: data.periodUsage || null,
+        };
     } catch { return null; }
 }
 

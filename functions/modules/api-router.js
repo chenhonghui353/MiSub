@@ -9,6 +9,14 @@ import { authMiddleware, handleLogin, handleLogout } from './auth-middleware.js'
 import { handleDataRequest, handleMisubsSave, handleSettingsGet, handleSettingsSave } from './api-handler.js';
 import { handleCronTrigger } from './notifications.js';
 import {
+    KV_KEY_TRAFFIC_HISTORY,
+    KV_KEY_TRAFFIC_HOURLY,
+    aggregatePeriodUsage,
+    beijingParts,
+    recordHourlyTrafficSnapshot,
+    sanitizeTrafficSubs,
+} from './traffic-history.js';
+import {
     handleSubscriptionNodesRequest
 } from './handlers/subscription-handler.js';
 import {
@@ -303,18 +311,23 @@ async function handleExternalFetchRequest(request, env) {
     }
 }
 /**
- * 流量历史快照：每天一条总流量记录，存 KV，供前端画趋势图。
- * GET 返回全部历史；POST 上报今日总量（同日覆盖，保留最近 90 天）。
+ * 流量历史快照：每日记录供趋势图使用，小时记录供一天内时段消耗统计。
+ * GET 返回每日历史与时段汇总；POST 上报当前总量（同日/同小时覆盖）。
  */
-const KV_KEY_TRAFFIC_HISTORY = 'traffic_history_v1';
-
 async function handleTrafficHistory(request, env) {
     if (!env.MISUB_KV) {
         return createJsonResponse({ success: false, message: 'KV 未配置' }, 400);
     }
     if (request.method === 'GET') {
-        const history = (await env.MISUB_KV.get(KV_KEY_TRAFFIC_HISTORY, 'json')) || [];
-        return createJsonResponse({ success: true, history });
+        const [history, hourly] = await Promise.all([
+            env.MISUB_KV.get(KV_KEY_TRAFFIC_HISTORY, 'json'),
+            env.MISUB_KV.get(KV_KEY_TRAFFIC_HOURLY, 'json'),
+        ]);
+        return createJsonResponse({
+            success: true,
+            history: history || [],
+            periodUsage: aggregatePeriodUsage(hourly || []),
+        });
     }
     if (request.method === 'POST') {
         let body;
@@ -326,24 +339,29 @@ async function handleTrafficHistory(request, env) {
             return createErrorResponse('Invalid traffic snapshot', 400);
         }
         // 以北京时间日期为快照日
-        const date = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Shanghai' }).format(new Date());
+        const timestamp = Date.now();
+        const { date } = beijingParts(timestamp);
         const history = (await env.MISUB_KV.get(KV_KEY_TRAFFIC_HISTORY, 'json')) || [];
-        const subs = {};
-        if (body?.subs && typeof body.subs === 'object') {
-            for (const [id, v] of Object.entries(body.subs).slice(0, 50)) {
-                const used = Number(v?.used), subTotal = Number(v?.total);
-                if (Number.isFinite(used) && used >= 0 && Number.isFinite(subTotal) && subTotal > 0) {
-                    subs[String(id).slice(0, 64)] = { name: String(v?.name || '').slice(0, 64), used, total: subTotal };
-                }
-            }
-        }
-        const entry = { date, totalUsed, total, remaining, subs, updatedAt: new Date().toISOString() };
+        const subs = sanitizeTrafficSubs(body?.subs);
+        const entry = { date, totalUsed, total, remaining, subs, updatedAt: new Date(timestamp).toISOString() };
         const idx = history.findIndex((h) => h.date === date);
         if (idx >= 0) history[idx] = entry; else history.push(entry);
         history.sort((a, b) => a.date.localeCompare(b.date));
         const trimmed = history.slice(-90);
         await env.MISUB_KV.put(KV_KEY_TRAFFIC_HISTORY, JSON.stringify(trimmed));
-        return createJsonResponse({ success: true, history: trimmed });
+        const hourly = await recordHourlyTrafficSnapshot(env, {
+            timestamp,
+            totalUsed,
+            total,
+            remaining,
+            subs,
+            source: 'page',
+        });
+        return createJsonResponse({
+            success: true,
+            history: trimmed,
+            periodUsage: aggregatePeriodUsage(hourly, timestamp),
+        });
     }
     return createJsonResponse('Method Not Allowed', 405);
 }

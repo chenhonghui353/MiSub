@@ -1,0 +1,89 @@
+import { describe, expect, it } from 'vitest';
+import {
+  aggregatePeriodUsage,
+  beijingParts,
+  recordHourlyTrafficSnapshot,
+} from '../../functions/modules/traffic-history.js';
+
+const beijingTimestamp = (date, hour, minute = 10) => {
+  const [year, month, day] = date.split('-').map(Number);
+  return Date.UTC(year, month - 1, day, hour - 8, minute);
+};
+
+describe('traffic period usage', () => {
+  it('uses Beijing date and hour', () => {
+    expect(beijingParts(beijingTimestamp('2026-12-27', 22, 15))).toEqual({
+      date: '2026-12-27',
+      hour: 22,
+      minute: 15,
+    });
+  });
+
+  it('allocates an interval across period buckets', () => {
+    const entries = [
+      { ts: beijingTimestamp('2026-12-27', 5, 10), totalUsed: 1000 },
+      { ts: beijingTimestamp('2026-12-27', 7, 10), totalUsed: 3000 },
+      { ts: beijingTimestamp('2026-12-27', 19, 10), totalUsed: 9000 },
+      { ts: beijingTimestamp('2026-12-27', 20, 10), totalUsed: 10000 },
+    ];
+
+    const result = aggregatePeriodUsage(entries, beijingTimestamp('2026-12-27', 20, 30));
+    const today = result.ranges.find((range) => range.key === 'today');
+    const buckets = Object.fromEntries(today.buckets.map((bucket) => [bucket.key, bucket]));
+
+    // 05:10–07:10 的 2000 按时长拆成凌晨 833、上午 1167；12 小时间隔不猜测分配。
+    expect(buckets.night.bytes).toBe(833);
+    expect(buckets.morning.bytes).toBe(1167);
+    expect(buckets.afternoon.hasData).toBe(false);
+    expect(buckets.evening.bytes).toBe(1000);
+    expect(today.total).toBe(3000);
+    expect(today.peakBucketKey).toBe('morning');
+    expect(today.recordedHours).toBe(3);
+  });
+
+  it('skips resets and keeps yesterday separate', () => {
+    const entries = [
+      { ts: beijingTimestamp('2026-12-26', 22), totalUsed: 5000 },
+      { ts: beijingTimestamp('2026-12-26', 23), totalUsed: 6000 },
+      { ts: beijingTimestamp('2026-12-27', 0), totalUsed: 100 },
+      { ts: beijingTimestamp('2026-12-27', 1), totalUsed: 300 },
+    ];
+
+    const result = aggregatePeriodUsage(entries, beijingTimestamp('2026-12-27', 2));
+    const today = result.ranges.find((range) => range.key === 'today');
+    const yesterday = result.ranges.find((range) => range.key === 'yesterday');
+
+    expect(yesterday.total).toBe(1000);
+    expect(today.total).toBe(200);
+    expect(today.buckets[0].bytes).toBe(200);
+  });
+
+  it('upserts one hourly entry per Beijing hour', async () => {
+    const store = new Map();
+    const env = {
+      MISUB_KV: {
+        get: async (key) => store.get(key) || null,
+        put: async (key, value) => store.set(key, JSON.parse(value)),
+      },
+    };
+    const snapshot = {
+      timestamp: beijingTimestamp('2026-12-27', 22, 10),
+      totalUsed: 100,
+      total: 1000,
+      remaining: 900,
+      subs: {},
+      source: 'test',
+    };
+
+    await recordHourlyTrafficSnapshot(env, snapshot);
+    const entries = await recordHourlyTrafficSnapshot(env, {
+      ...snapshot,
+      timestamp: beijingTimestamp('2026-12-27', 22, 45),
+      totalUsed: 150,
+      remaining: 850,
+    });
+
+    expect(entries).toHaveLength(1);
+    expect(entries[0]).toMatchObject({ date: '2026-12-27', hour: 22, totalUsed: 150 });
+  });
+});

@@ -68,6 +68,7 @@ const setActiveView = (key) => {
     localStorage.setItem('misubActiveView', key);
 };
 const trafficHistory = ref([]);
+const periodUsage = ref(null);
 const regionDistribution = ref(null);
 const lastUpdated = ref(null);
 const isRefreshing = ref(false);
@@ -143,10 +144,13 @@ const recordTodaySnapshot = async () => {
         }
     }
     if (total > 0) {
-        const history = await recordTrafficSnapshot({
+        const result = await recordTrafficSnapshot({
             totalUsed, total, remaining: Math.max(0, total - totalUsed), subs: subsSnapshot
         });
-        if (history) trafficHistory.value = history;
+        if (result) {
+            trafficHistory.value = result.history;
+            periodUsage.value = result.periodUsage;
+        }
     }
 };
 
@@ -161,7 +165,9 @@ const initializeState = async () => {
         });
         clearDirty();
         // 拉取流量历史，并静默刷新一遍最新流量/节点数（5 分钟内打开过则跳过）
-        trafficHistory.value = await fetchTrafficHistory();
+        const trafficData = await fetchTrafficHistory();
+        trafficHistory.value = trafficData.history;
+        periodUsage.value = trafficData.periodUsage;
         fetchRegionDistribution().then((data) => { regionDistribution.value = data; });
         const lastAuto = Number(localStorage.getItem('misub_last_auto_refresh') || 0);
         if (Date.now() - lastAuto > 5 * 60 * 1000) {
@@ -482,6 +488,7 @@ const handleSaveNode = () => {
       :manual-node-count="manualNodes.length"
       :profile-count="profiles.length"
       :history="trafficHistory"
+      :period-usage="periodUsage"
       :last-updated="lastUpdated"
       :is-refreshing="isRefreshing"
       :region-distribution="regionDistribution"

@@ -1,0 +1,212 @@
+/**
+ * 流量快照与一天内时段消耗统计。
+ *
+ * 每日快照继续供趋势、排行和晨间简报使用；小时快照单独存放，
+ * 只用于把相邻两次总已用量的差分配到凌晨 / 上午 / 下午 / 晚上。
+ */
+
+export const KV_KEY_TRAFFIC_HISTORY = 'traffic_history_v1';
+export const KV_KEY_TRAFFIC_HOURLY = 'traffic_hourly_v1';
+
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+const BEIJING_OFFSET_MS = 8 * HOUR_MS;
+const HOURLY_RETENTION_MS = 35 * DAY_MS;
+const MAX_ALLOCATION_INTERVAL_MS = 4 * HOUR_MS;
+
+export const PERIOD_BUCKETS = [
+  { key: 'night', label: '凌晨', range: '00:00–06:00', startHour: 0, endHour: 6 },
+  { key: 'morning', label: '上午', range: '06:00–12:00', startHour: 6, endHour: 12 },
+  { key: 'afternoon', label: '下午', range: '12:00–18:00', startHour: 12, endHour: 18 },
+  { key: 'evening', label: '晚上', range: '18:00–24:00', startHour: 18, endHour: 24 },
+];
+
+const pad2 = (value) => String(value).padStart(2, '0');
+
+export function beijingParts(timestamp = Date.now()) {
+  const shifted = new Date(timestamp + BEIJING_OFFSET_MS);
+  return {
+    date: `${shifted.getUTCFullYear()}-${pad2(shifted.getUTCMonth() + 1)}-${pad2(shifted.getUTCDate())}`,
+    hour: shifted.getUTCHours(),
+    minute: shifted.getUTCMinutes(),
+  };
+}
+
+function dateKeyToUtcMidnight(dateKey) {
+  const [year, month, day] = dateKey.split('-').map(Number);
+  return Date.UTC(year, month - 1, day);
+}
+
+function addDaysToDateKey(dateKey, days) {
+  const date = new Date(dateKeyToUtcMidnight(dateKey) + days * DAY_MS);
+  return `${date.getUTCFullYear()}-${pad2(date.getUTCMonth() + 1)}-${pad2(date.getUTCDate())}`;
+}
+
+function beijingDateStartTimestamp(dateKey) {
+  return dateKeyToUtcMidnight(dateKey) - BEIJING_OFFSET_MS;
+}
+
+export function sanitizeTrafficSubs(subs) {
+  const sanitized = {};
+  if (!subs || typeof subs !== 'object') return sanitized;
+
+  for (const [id, value] of Object.entries(subs).slice(0, 50)) {
+    const used = Number(value?.used);
+    const total = Number(value?.total);
+    if (Number.isFinite(used) && used >= 0 && Number.isFinite(total) && total > 0) {
+      sanitized[String(id).slice(0, 64)] = {
+        name: String(value?.name || '').slice(0, 64),
+        used,
+        total,
+      };
+    }
+  }
+  return sanitized;
+}
+
+export async function recordHourlyTrafficSnapshot(env, snapshot) {
+  if (!env?.MISUB_KV) return [];
+
+  const timestamp = Number(snapshot?.timestamp) || Date.now();
+  const { date, hour } = beijingParts(timestamp);
+  const entry = {
+    ts: timestamp,
+    date,
+    hour,
+    totalUsed: Number(snapshot.totalUsed),
+    total: Number(snapshot.total),
+    remaining: Number(snapshot.remaining),
+    subs: sanitizeTrafficSubs(snapshot.subs),
+    source: String(snapshot.source || 'unknown').slice(0, 32),
+  };
+
+  const existing = (await env.MISUB_KV.get(KV_KEY_TRAFFIC_HOURLY, 'json')) || [];
+  const entries = Array.isArray(existing) ? existing : [];
+  const index = entries.findIndex((item) => item.date === date && item.hour === hour);
+  if (index >= 0) entries[index] = entry;
+  else entries.push(entry);
+
+  entries.sort((a, b) => a.ts - b.ts);
+  const trimmed = entries.filter((item) => item.ts >= timestamp - HOURLY_RETENTION_MS);
+  await env.MISUB_KV.put(KV_KEY_TRAFFIC_HOURLY, JSON.stringify(trimmed));
+  return trimmed;
+}
+
+function createRange(key, label, startKey, endKey, now) {
+  const startTs = beijingDateStartTimestamp(startKey);
+  const endExclusiveTs = beijingDateStartTimestamp(addDaysToDateKey(endKey, 1));
+  return {
+    key,
+    label,
+    startKey,
+    endKey,
+    startTs,
+    endExclusiveTs,
+    expectedMs: Math.max(0, Math.min(now, endExclusiveTs) - startTs),
+    total: 0,
+    recordedMs: 0,
+    buckets: new Map(PERIOD_BUCKETS.map((bucket) => [bucket.key, {
+      ...bucket,
+      bytes: 0,
+      recordedMs: 0,
+    }])),
+  };
+}
+
+export function aggregatePeriodUsage(entries = [], now = Date.now()) {
+  const normalized = (Array.isArray(entries) ? entries : [])
+    .filter((entry) => Number.isFinite(Number(entry?.ts)) && Number.isFinite(Number(entry?.totalUsed)))
+    .map((entry) => ({ ts: Number(entry.ts), totalUsed: Number(entry.totalUsed) }))
+    .sort((a, b) => a.ts - b.ts);
+
+  const today = beijingParts(now).date;
+  const yesterday = addDaysToDateKey(today, -1);
+  const ranges = [
+    createRange('today', '今日', today, today, now),
+    createRange('yesterday', '昨日', yesterday, yesterday, now),
+    createRange('last7', '近7天', addDaysToDateKey(today, -6), today, now),
+    createRange('last30', '近30天', addDaysToDateKey(today, -29), today, now),
+  ];
+
+  for (let i = 1; i < normalized.length; i++) {
+    const previous = normalized[i - 1];
+    const current = normalized[i];
+    const intervalMs = current.ts - previous.ts;
+    const diff = current.totalUsed - previous.totalUsed;
+
+    // 流量重置、套餐变更或长时间缺失时不猜测分配，避免把未知用量摊到错误时段。
+    if (intervalMs <= 0 || intervalMs > MAX_ALLOCATION_INTERVAL_MS || diff < 0) continue;
+
+    let cursor = previous.ts;
+    while (cursor < current.ts) {
+      const shifted = new Date(cursor + BEIJING_OFFSET_MS);
+      const dateKey = `${shifted.getUTCFullYear()}-${pad2(shifted.getUTCMonth() + 1)}-${pad2(shifted.getUTCDate())}`;
+      const hour = shifted.getUTCHours();
+      const bucketDef = PERIOD_BUCKETS.find((bucket) => hour >= bucket.startHour && hour < bucket.endHour);
+      const boundaryTs = Date.UTC(
+        shifted.getUTCFullYear(),
+        shifted.getUTCMonth(),
+        shifted.getUTCDate(),
+        bucketDef.endHour,
+      ) - BEIJING_OFFSET_MS;
+      const segmentEnd = Math.min(current.ts, boundaryTs);
+      if (segmentEnd <= cursor) break;
+
+      const segmentMs = segmentEnd - cursor;
+      const segmentBytes = diff * (segmentMs / intervalMs);
+
+      for (const range of ranges) {
+        if (dateKey < range.startKey || dateKey > range.endKey) continue;
+        const bucket = range.buckets.get(bucketDef.key);
+        bucket.bytes += segmentBytes;
+        bucket.recordedMs += segmentMs;
+        range.total += segmentBytes;
+        range.recordedMs += segmentMs;
+      }
+
+      cursor = segmentEnd;
+    }
+  }
+
+  return {
+    entryCount: normalized.length,
+    firstRecordAt: normalized[0]?.ts || null,
+    lastRecordAt: normalized[normalized.length - 1]?.ts || null,
+    ranges: ranges.map((range) => {
+      const buckets = [...range.buckets.values()].map((bucket) => {
+        const bucketDurationMs = (bucket.endHour - bucket.startHour) * HOUR_MS;
+        const recordedBucketDays = bucket.recordedMs / bucketDurationMs;
+        return {
+          key: bucket.key,
+          label: bucket.label,
+          range: bucket.range,
+          bytes: Math.round(bucket.bytes),
+          share: range.total > 0 ? Math.round((bucket.bytes / range.total) * 1000) / 10 : 0,
+          recordedHours: Math.round((bucket.recordedMs / HOUR_MS) * 10) / 10,
+          hasData: bucket.recordedMs > 0,
+          dailyAverageBytes: recordedBucketDays >= 1 / 6
+            ? Math.round(bucket.bytes / recordedBucketDays)
+            : null,
+        };
+      });
+      const peak = buckets
+        .filter((bucket) => bucket.hasData)
+        .sort((a, b) => b.bytes - a.bytes)[0] || null;
+
+      return {
+        key: range.key,
+        label: range.label,
+        startDate: range.startKey,
+        endDate: range.endKey,
+        total: Math.round(range.total),
+        recordedHours: Math.round((range.recordedMs / HOUR_MS) * 10) / 10,
+        expectedHours: Math.round((range.expectedMs / HOUR_MS) * 10) / 10,
+        coveragePercent: range.expectedMs > 0
+          ? Math.min(100, Math.round((range.recordedMs / range.expectedMs) * 1000) / 10)
+          : 0,
+        peakBucketKey: peak?.key || null,
+        buckets,
+      };
+    }),
+  };
+}
