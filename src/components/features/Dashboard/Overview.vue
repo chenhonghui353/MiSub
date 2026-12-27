@@ -182,12 +182,21 @@ const trend = computed(() => {
       : [0, Math.floor((recent.length - 1) / 2), recent.length - 1]
           .filter((v, i, a) => a.indexOf(v) === i)
           .map((i) => ({ x: x(i), label: chartPoints[i].label })),
+    maxBytes: recent.length ? max : 0,
     avgDaily,
     estDays,
     estDate: formatEstDate(estDays),
     recordedDays: points.length,
   };
 });
+
+// 折线图点选：默认看最新一天，点任意点切换
+const selectedTrendDate = ref(null);
+const activeTrendPoint = computed(() =>
+  trend.value.points.find((pt) => pt.date === selectedTrendDate.value)
+  || trend.value.points[trend.value.points.length - 1]
+  || null
+);
 
 // 每日订阅流量排行：相邻快照各订阅用量差，按天分组（间隔>1天取日均）
 const dailyRankings = computed(() => {
@@ -742,20 +751,45 @@ const donut = computed(() => {
             <line x1="6" x2="310" :y1="trend.avgY" :y2="trend.avgY" stroke-dasharray="5 4" class="stroke-gray-400/70" stroke-width="1" />
             <text x="310" :y="trend.avgY - 3" font-size="9" text-anchor="end" class="fill-gray-400">日均 {{ formatBytes(trend.avgDaily) }}</text>
           </g>
+          <line
+            v-if="activeTrendPoint"
+            :x1="activeTrendPoint.x" :x2="activeTrendPoint.x"
+            y1="14" :y2="trend.baseY"
+            stroke-dasharray="3 3"
+            class="stroke-teal-500/50"
+            stroke-width="1"
+          />
           <polyline
             v-if="trend.points.length > 1"
             :points="trend.polyline"
             fill="none"
             class="stroke-teal-600 dark:stroke-teal-400"
-            stroke-width="2.5"
+            stroke-width="3"
             stroke-linejoin="round"
             stroke-linecap="round"
           />
-          <g v-for="pt in trend.points" :key="pt.date">
-            <circle :cx="pt.x" :cy="pt.y" :r="pt.anomaly ? 4 : 3" :class="pt.anomaly ? 'fill-amber-500' : 'fill-teal-600 dark:fill-teal-400'">
+          <g v-for="(pt, i) in trend.points" :key="pt.date">
+            <text
+              v-if="trend.showValues || pt.bytes === trend.maxBytes || i === trend.points.length - 1"
+              :x="pt.x" :y="pt.y - 9"
+              font-size="10.5" font-weight="600" text-anchor="middle"
+              class="fill-gray-700 dark:fill-gray-200"
+              style="paint-order: stroke; stroke: rgba(255,255,255,0.85); stroke-width: 3px"
+            >{{ formatBytes(pt.bytes) }}</text>
+            <circle
+              :cx="pt.x" :cy="pt.y"
+              :r="activeTrendPoint && pt.date === activeTrendPoint.date ? 5.5 : pt.anomaly ? 4.5 : 3.5"
+              :class="pt.anomaly ? 'fill-amber-500' : 'fill-teal-600 dark:fill-teal-400'"
+              stroke="white" stroke-width="1.5"
+            />
+            <circle
+              :cx="pt.x" :cy="pt.y" r="15"
+              fill="transparent"
+              class="cursor-pointer"
+              @click="selectedTrendDate = pt.date"
+            >
               <title>{{ pt.date }}：{{ formatBytes(pt.bytes) }}{{ pt.anomaly ? '（异常偏高）' : '' }}</title>
             </circle>
-            <text v-if="trend.showValues" :x="pt.x" :y="pt.y - 8" font-size="9" text-anchor="middle" class="fill-gray-500 dark:fill-gray-400">{{ formatBytes(pt.bytes) }}</text>
           </g>
           <text
             v-for="(xl, i) in trend.xLabels"
@@ -767,6 +801,15 @@ const donut = computed(() => {
             class="fill-gray-400"
           >{{ xl.label }}</text>
         </svg>
+        <div v-if="activeTrendPoint" class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-2xl bg-teal-50/80 px-3.5 py-2.5 dark:bg-teal-500/10">
+          <span class="text-sm font-semibold tabular-nums text-gray-800 dark:text-gray-100">{{ activeTrendPoint.label }}</span>
+          <span class="text-base font-bold tabular-nums text-teal-700 dark:text-teal-300">{{ formatBytes(activeTrendPoint.bytes) }}</span>
+          <span v-if="trend.avgDaily > 0" class="text-xs tabular-nums" :class="activeTrendPoint.bytes > trend.avgDaily ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'">
+            {{ activeTrendPoint.bytes >= trend.avgDaily ? '比日均高' : '比日均低' }} {{ formatBytes(Math.abs(activeTrendPoint.bytes - trend.avgDaily)) }}（{{ Math.abs(Math.round((activeTrendPoint.bytes / trend.avgDaily - 1) * 100)) }}%）
+          </span>
+          <span v-if="activeTrendPoint.anomaly" class="text-xs font-medium text-amber-600 dark:text-amber-400">异常偏高</span>
+          <span class="ml-auto text-[11px] text-gray-400">点折线上的点切换日期</span>
+        </div>
         <p v-if="trend.points.length && trend.estDate" class="mt-2 text-xs tabular-nums text-gray-400">
           近 7 天日均 {{ formatBytes(trend.avgDaily) }} · 剩余 {{ formatBytes(totalTraffic.remaining) }} · 预计 {{ trend.estDate }} 耗尽（约 {{ trend.estDays }} 天后）<span v-if="trend.points.some((pt) => pt.anomaly)"> · 橙色点为异常偏高</span>
         </p>
