@@ -73,7 +73,7 @@ onUnmounted(() => {
   <div>
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between mb-4 gap-4 list-item-animation" style="--delay-index: 0">
       <div class="flex items-center gap-3">
-        <h2 class="text-lg font-semibold text-gray-900 dark:text-white">我的订阅组</h2>
+        <h2 class="text-xl font-bold tracking-tight text-gray-900 dark:text-white">我的订阅组</h2>
         <span class="px-2.5 py-0.5 text-sm tabular-nums text-gray-500 dark:text-gray-400 bg-gray-100 dark:bg-gray-800 rounded-full">{{ profiles.length }}</span>
       </div>
       <div class="flex items-center gap-2 w-full sm:w-auto justify-end sm:justify-start">

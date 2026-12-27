@@ -74,8 +74,8 @@ onUnmounted(() => {
   <div>
     <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between mb-4 gap-4">
       <div class="flex items-center gap-3">
-        <h2 class="text-lg font-semibold text-gray-900 dark:text-white">机场订阅</h2>
-        <span class="px-2.5 py-0.5 text-sm tabular-nums text-gray-500 dark:text-gray-400 bg-gray-100 dark:bg-gray-800 rounded-full">{{ subscriptions.length }}</span>
+        <h2 class="text-xl font-bold tracking-tight text-gray-900 dark:text-white">机场订阅</h2>
+        <span class="px-2.5 py-0.5 text-sm font-semibold tabular-nums text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-500/10 rounded-full">{{ subscriptions.length }}</span>
       </div>
       <div class="flex items-center gap-2 w-full sm:w-auto justify-end sm:justify-start">
         <select
@@ -166,10 +166,10 @@ onUnmounted(() => {
                   @preview="handlePreview(subscription.id)" />
           </div>
       </div>
-      <div v-if="totalPages > 1 && !isSorting" class="flex justify-center items-center space-x-4 mt-8 text-sm font-medium">
-          <button @click="handleChangePage(currentPage - 1)" :disabled="currentPage === 1" class="px-3 py-1 rounded-md disabled:opacity-50 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-700">&laquo; 上一页</button>
-          <span class="text-gray-500 dark:text-gray-400">第 {{ currentPage }} / {{ totalPages }} 页</span>
-          <button @click="handleChangePage(currentPage + 1)" :disabled="currentPage === totalPages" class="px-3 py-1 rounded-md disabled:opacity-50 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-700 hover:bg-gray-100 dark:hover:bg-gray-700">下一页 &raquo;</button>
+      <div v-if="totalPages > 1 && !isSorting" class="flex justify-center items-center gap-3 mt-8 text-sm font-medium">
+          <button @click="handleChangePage(currentPage - 1)" :disabled="currentPage === 1" class="px-4 py-1.5 rounded-full disabled:opacity-40 bg-white/90 dark:bg-gray-800 ring-1 ring-black/5 dark:ring-white/10 text-gray-700 dark:text-gray-200 hover:bg-teal-50 hover:text-teal-700 dark:hover:bg-teal-500/10 dark:hover:text-teal-300 transition-colors">&laquo; 上一页</button>
+          <span class="tabular-nums text-gray-600 dark:text-gray-300">第 <span class="font-semibold text-gray-900 dark:text-white">{{ currentPage }}</span> / {{ totalPages }} 页</span>
+          <button @click="handleChangePage(currentPage + 1)" :disabled="currentPage === totalPages" class="px-4 py-1.5 rounded-full disabled:opacity-40 bg-white/90 dark:bg-gray-800 ring-1 ring-black/5 dark:ring-white/10 text-gray-700 dark:text-gray-200 hover:bg-teal-50 hover:text-teal-700 dark:hover:bg-teal-500/10 dark:hover:text-teal-300 transition-colors">下一页 &raquo;</button>
       </div>
     </div>
     <div v-else class="text-center py-12 text-gray-500 border-2 border-dashed border-gray-300 dark:border-gray-700 rounded-xl"><svg xmlns="http://www.w3.org/2000/svg" class="mx-auto h-12 w-12 text-gray-400" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="1"><path stroke-linecap="round" stroke-linejoin="round" d="M19 20H5a2 2 0 01-2-2V6a2 2 0 012-2h10a2 2 0 012 2v1m2 13a2 2 0 01-2-2V7m2 13a2 2 0 002-2V9a2 2 0 00-2-2h-2m-4-3H9M7 16h6M7 8h6v4H7V8z" /></svg><h3 class="mt-4 text-lg font-medium text-gray-900 dark:text-white">没有机场订阅</h3><p class="mt-1 text-sm text-gray-500">从添加你的第一个订阅开始。</p></div>

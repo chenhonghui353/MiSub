@@ -162,16 +162,16 @@ const regionRows = computed(() => {
 
 <template>
   <div
-    class="group flex h-full flex-col bg-white/80 dark:bg-gray-900/70 ring-1 ring-black/5 dark:ring-white/5 transition-opacity duration-300"
+    class="group flex h-full flex-col bg-white/90 shadow-sm transition-shadow duration-300 hover:shadow-md dark:bg-gray-900/70 ring-1 ring-black/5 dark:ring-white/5"
     :class="[compact ? 'rounded-2xl px-4 py-3.5' : 'rounded-3xl px-5 py-5', { 'opacity-55': !misub.enabled }]"
   >
     <!-- 名称 + 使用率 -->
     <div class="flex items-start justify-between gap-3">
-      <p class="truncate text-sm font-medium uppercase tracking-wide text-gray-500 dark:text-gray-400" :title="misub.name || '未命名订阅'">
+      <p class="truncate text-[15px] font-semibold text-gray-800 dark:text-gray-100" :title="misub.name || '未命名订阅'">
         {{ misub.name || '未命名订阅' }}
       </p>
       <div class="flex shrink-0 items-center gap-1">
-        <span v-if="trafficInfo" class="mr-1 text-sm tabular-nums text-gray-500 dark:text-gray-400">
+        <span v-if="trafficInfo" class="mr-1 rounded-full px-2 py-0.5 text-[13px] font-semibold tabular-nums" :class="trafficInfo.percentage >= 95 ? 'bg-red-50 text-red-600 dark:bg-red-500/10 dark:text-red-400' : trafficInfo.percentage >= 80 ? 'bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-400' : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300'">
           {{ trafficInfo.percentage.toFixed(2) }}%
         </span>
         <button @click="emit('preview')" class="rounded-full p-1.5 text-gray-300 transition-colors hover:text-teal-600 dark:text-gray-600 dark:hover:text-teal-400" title="预览节点">
@@ -196,20 +196,20 @@ const regionRows = computed(() => {
     <!-- 流量大数字 -->
     <div v-if="trafficInfo" class="mt-2 grow">
       <p class="tabular-nums text-gray-900 dark:text-white">
-        <span class="font-light tracking-tight" :class="compact ? 'text-2xl' : 'text-3xl'">{{ trafficInfo.used }}</span>
-        <span class="ml-1 text-sm text-gray-400">/ {{ trafficInfo.total }}</span>
+        <span class="font-semibold tracking-tight" :class="compact ? 'text-2xl' : 'text-[32px] leading-none'">{{ trafficInfo.used }}</span>
+        <span class="ml-1 text-sm font-medium text-gray-400">/ {{ trafficInfo.total }}</span>
       </p>
-      <div class="h-1.5 overflow-hidden rounded-full bg-emerald-100 dark:bg-emerald-500/15" :class="compact ? 'mt-2.5' : 'mt-4'">
+      <div class="h-2 overflow-hidden rounded-full bg-emerald-100 dark:bg-emerald-500/15" :class="compact ? 'mt-2.5' : 'mt-4'">
         <div
           class="h-full rounded-full transition-all duration-500"
           :class="trafficInfo.percentage >= 95 ? 'bg-red-500' : trafficInfo.percentage >= 80 ? 'bg-amber-500' : 'bg-emerald-500'"
           :style="{ width: Math.max(trafficInfo.percentage, 1) + '%' }"
         ></div>
       </div>
-      <p class="tabular-nums text-gray-400" :class="compact ? 'mt-2 text-[13px]' : 'mt-3 text-sm'">剩余流量：{{ trafficInfo.remaining }}</p>
+      <p class="tabular-nums" :class="compact ? 'mt-2 text-[13px]' : 'mt-3 text-sm'"><span class="text-gray-500 dark:text-gray-400">剩余流量</span> <span class="font-semibold text-emerald-700 dark:text-emerald-300">{{ trafficInfo.remaining }}</span></p>
     </div>
     <div v-else class="mt-2 grow">
-      <p class="font-light tracking-tight text-gray-300 dark:text-gray-600" :class="compact ? 'text-2xl' : 'text-3xl'">—</p>
+      <p class="font-semibold tracking-tight text-gray-300 dark:text-gray-600" :class="compact ? 'text-2xl' : 'text-3xl'">—</p>
       <p class="text-sm text-gray-400" :class="compact ? 'mt-2' : 'mt-3'">暂无流量信息，点刷新获取</p>
     </div>
 
@@ -292,10 +292,10 @@ const regionRows = computed(() => {
           <input type="checkbox" v-model="misub.enabled" @change="emit('change')" class="peer sr-only">
           <div class="h-6 w-11 rounded-full bg-gray-200 after:absolute after:left-[2px] after:top-[2px] after:h-5 after:w-5 after:rounded-full after:border after:border-gray-300 after:bg-white after:transition-all peer-checked:bg-emerald-500 peer-checked:after:translate-x-full peer-checked:after:border-white dark:bg-gray-700 dark:after:border-gray-500"></div>
         </label>
-        <span v-if="expiryInfo" class="text-xs" :class="expiryInfo.style">{{ expiryInfo.daysRemaining }}</span>
+        <span v-if="expiryInfo" class="rounded-full bg-gray-50 px-2 py-0.5 text-xs font-medium dark:bg-white/5" :class="expiryInfo.style">{{ expiryInfo.daysRemaining }}</span>
       </div>
       <div class="flex items-center gap-2">
-        <span class="text-sm tabular-nums" :class="misub.isUpdating ? 'animate-pulse text-amber-500' : 'text-gray-500 dark:text-gray-400'">
+        <span class="text-sm font-medium tabular-nums" :class="misub.isUpdating ? 'animate-pulse text-amber-500' : 'text-gray-600 dark:text-gray-300'">
           {{ misub.isUpdating ? '更新中…' : `${misub.nodeCount ?? 0} 节点` }}
         </span>
         <button @click="emit('update')" :disabled="misub.isUpdating" class="rounded-full p-1.5 text-gray-300 transition-colors hover:text-teal-600 disabled:cursor-not-allowed disabled:opacity-50 dark:text-gray-600 dark:hover:text-teal-400" title="更新节点数和流量">

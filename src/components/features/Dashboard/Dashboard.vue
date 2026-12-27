@@ -447,8 +447,8 @@ const handleSaveNode = () => {
             : 'bg-white/80 text-gray-600 ring-1 ring-black/5 hover:bg-white dark:bg-gray-900/70 dark:text-gray-300 dark:ring-white/5 lg:bg-transparent lg:ring-0 lg:hover:bg-gray-50 lg:dark:hover:bg-white/5'"
           @click="setActiveView(item.key)"
         >
-          <span class="block text-sm font-medium">{{ item.label }}</span>
-          <span class="mt-0.5 hidden text-xs lg:block" :class="activeView === item.key ? 'text-teal-500 dark:text-teal-400' : 'text-gray-400'">{{ item.desc }}</span>
+          <span class="block text-sm font-semibold">{{ item.label }}</span>
+          <span class="mt-0.5 hidden text-xs lg:block" :class="activeView === item.key ? 'text-teal-600 dark:text-teal-400' : 'text-gray-500 dark:text-gray-400'">{{ item.desc }}</span>
         </button>
         <button
           class="shrink-0 rounded-full px-4 py-2 text-left text-sm font-medium text-teal-700 ring-1 ring-teal-600/30 transition-colors hover:bg-teal-50 dark:text-teal-300 lg:mt-2 lg:rounded-2xl lg:px-4 lg:py-3 lg:ring-0 lg:hover:bg-teal-50 lg:dark:hover:bg-teal-500/10"
@@ -472,7 +472,7 @@ const handleSaveNode = () => {
     <div class="min-w-0 flex-1">
     <!-- Header -->
     <div class="mb-6 flex items-center justify-between">
-      <h1 class="text-2xl font-bold text-gray-800 dark:text-white">{{ NAV_ITEMS.find(i => i.key === activeView)?.label }}</h1>
+      <h1 class="text-[26px] font-bold tracking-tight text-gray-900 dark:text-white">{{ NAV_ITEMS.find(i => i.key === activeView)?.label }}</h1>
     </div>
 
     <!-- 数据总览：总流量 / 关键数字 / 图表 -->
