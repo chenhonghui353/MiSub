@@ -491,7 +491,6 @@ const handleSaveNode = () => {
       :period-usage="periodUsage"
       :last-updated="lastUpdated"
       :is-refreshing="isRefreshing"
-      :region-distribution="regionDistribution"
     />
 
     <!-- Dirty State Banner -->
