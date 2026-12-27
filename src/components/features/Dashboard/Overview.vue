@@ -200,45 +200,70 @@ const dailyRankings = computed(() => {
   }
   return days.reverse(); // 最新在前，保留全部供周/月榜汇总
 });
-const selectedRankDate = ref(null);
-const rankMode = ref('day'); // day | week | month
-const periodRanking = computed(() => {
-  if (rankMode.value === 'day' || !dailyRankings.value.length) return null;
-  const span = rankMode.value === 'week' ? 7 : 30;
-  const latest = new Date(dailyRankings.value[0].date).getTime();
-  const byId = new Map();
-  for (const day of dailyRankings.value) {
-    if (latest - new Date(day.date).getTime() >= span * 86400000) continue;
+// 订阅流量走势折线图：每个订阅一条线（每日用量），图例按周期总量排名，点图例高亮单条
+const rankSpan = ref(7); // 7 | 14 | 30
+const highlightedSub = ref(null);
+const RANK_COLORS = ['#0d9488', '#0ea5e9', '#f59e0b', '#ec4899', '#8b5cf6', '#22c55e', '#f97316', '#64748b'];
+const rankChart = computed(() => {
+  const days = [...dailyRankings.value].reverse(); // 时间正序
+  if (!days.length) return null;
+  const latest = new Date(days[days.length - 1].date).getTime();
+  const windowDays = days.filter((d) => latest - new Date(d.date).getTime() < rankSpan.value * 86400000);
+  if (!windowDays.length) return null;
+  const totals = new Map();
+  for (const day of windowDays) {
     for (const row of day.rows) {
-      const bytes = row.bytes * day.gapDays; // 还原周期内实际用量
-      const cur = byId.get(row.id) || { id: row.id, name: row.name, bytes: 0 };
-      cur.bytes += bytes;
+      const cur = totals.get(row.id) || { id: row.id, name: row.name, bytes: 0 };
+      cur.bytes += row.bytes * day.gapDays;
       cur.name = row.name;
-      byId.set(row.id, cur);
+      totals.set(row.id, cur);
     }
   }
-  const rows = [...byId.values()].sort((a, b) => b.bytes - a.bytes);
-  if (!rows.length) return null;
-  const total = rows.reduce((a, r) => a + r.bytes, 0);
-  const max = rows[0].bytes;
-  return {
-    date: rankMode.value,
-    label: rankMode.value === 'week' ? '近 7 天' : '近 30 天',
-    gapDays: 1,
-    total,
-    rows: rows.map((r, idx) => ({
-      ...r,
+  const sorted = [...totals.values()].sort((a, b) => b.bytes - a.bytes);
+  const top = sorted.slice(0, RANK_COLORS.length);
+  const totalAll = sorted.reduce((a, r) => a + r.bytes, 0);
+  const topIds = new Set(top.map((r) => r.id));
+  let maxVal = 1;
+  for (const day of windowDays) {
+    for (const row of day.rows) if (topIds.has(row.id)) maxVal = Math.max(maxVal, row.bytes);
+  }
+  const W = 320, H = 160, padL = 6, padR = 10, padT = 14, padB = 20;
+  const x = (i) => windowDays.length === 1 ? W / 2 : padL + (i / (windowDays.length - 1)) * (W - padL - padR);
+  const y = (v) => padT + (1 - v / maxVal) * (H - padT - padB);
+  const series = top.map((sub, idx) => {
+    const points = windowDays.map((day, i) => {
+      const row = day.rows.find((r) => r.id === sub.id);
+      const v = row ? row.bytes : 0;
+      return { x: x(i), y: y(v), v, label: day.label };
+    });
+    return {
+      id: sub.id,
+      name: sub.name,
+      color: RANK_COLORS[idx],
       rank: idx + 1,
-      width: Math.max(3, (r.bytes / max) * 100),
-      share: total ? Math.round((r.bytes / total) * 100) : 0,
-    })),
+      total: sub.bytes,
+      share: totalAll ? Math.round((sub.bytes / totalAll) * 100) : 0,
+      points,
+      polyline: points.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(' '),
+      last: points[points.length - 1],
+    };
+  });
+  const xLabels = windowDays.length === 1
+    ? [{ x: W / 2, label: windowDays[0].label }]
+    : [0, Math.floor((windowDays.length - 1) / 2), windowDays.length - 1]
+        .filter((v, i, a) => a.indexOf(v) === i)
+        .map((i) => ({ x: x(i), label: windowDays[i].label }));
+  return {
+    series,
+    total: totalAll,
+    maxVal,
+    grid: [maxVal, maxVal / 2].map((v) => ({ y: y(v), label: formatBytes(v) })),
+    baseY: y(0),
+    xLabels,
+    dayCount: windowDays.length,
+    hiddenCount: sorted.length - series.length,
   };
 });
-const activeRanking = computed(() =>
-  rankMode.value === 'day'
-    ? dailyRankings.value.find((d) => d.date === selectedRankDate.value) || dailyRankings.value[0] || null
-    : periodRanking.value
-);
 
 // 每日总用量序列（异常检测与热力图共用）
 const dailySeries = computed(() => {
@@ -386,7 +411,7 @@ const SECTION_DEFS = [
   { key: 'nodes', label: '节点分布（按订阅）' },
   { key: 'trend', label: '每日流量用量' },
   { key: 'compare', label: '用量环比' },
-  { key: 'ranking', label: '订阅流量排行' },
+  { key: 'ranking', label: '订阅流量走势' },
   { key: 'heatmap', label: '流量日历' },
   { key: 'forecast', label: '流量耗尽预测' },
   { key: 'region', label: '节点地区分布' },
@@ -755,56 +780,86 @@ const donut = computed(() => {
       </div>
       <div v-show="!isSectionHidden('ranking')" :style="{ order: sectionOrderIndex('ranking') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
         <button class="flex w-full items-center gap-3 px-5 py-4 text-left sm:px-6" @click="toggleSection('ranking')">
-          <span class="text-[15px] font-semibold text-gray-800 dark:text-gray-100">订阅流量排行</span>
+          <span class="text-[15px] font-semibold text-gray-800 dark:text-gray-100">订阅流量走势</span>
           <span class="ml-auto truncate text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300">{{ sectionSummaries.ranking }}</span>
           <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.ranking }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
         </button>
         <div v-show="openSections.ranking" class="px-5 pb-5 sm:px-6">
-          <template v-if="activeRanking">
-            <div class="mb-3 inline-flex rounded-full bg-gray-100 p-0.5 dark:bg-gray-800">
-              <button
-                v-for="mode in [{ key: 'day', label: '日榜' }, { key: 'week', label: '周榜' }, { key: 'month', label: '月榜' }]"
-                :key="mode.key"
-                class="rounded-full px-3.5 py-1 text-xs transition-colors"
-                :class="rankMode === mode.key ? 'bg-white font-medium text-gray-800 shadow-sm dark:bg-gray-700 dark:text-white' : 'text-gray-500 dark:text-gray-400'"
-                @click="rankMode = mode.key"
-              >{{ mode.label }}</button>
-            </div>
-            <div v-if="rankMode === 'day'" class="flex items-center gap-1.5 overflow-x-auto pb-1 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-              <button
-                v-for="day in dailyRankings.slice(0, 7)"
-                :key="day.date"
-                class="shrink-0 rounded-full px-3 py-1 text-xs tabular-nums transition-colors"
-                :class="day.date === activeRanking.date ? 'bg-teal-600 text-white' : 'bg-gray-100 text-gray-500 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-400'"
-                @click="selectedRankDate = day.date"
-              >{{ day.label }}</button>
-            </div>
-            <p class="mt-2 text-xs tabular-nums text-gray-400">
-              {{ rankMode === 'day' ? '当日共用' : activeRanking.label + '共用' }} {{ formatBytes(activeRanking.total) }}<span v-if="activeRanking.gapDays > 1"> · 隔 {{ activeRanking.gapDays }} 天，取日均</span>
-            </p>
-            <div class="mt-3 space-y-1">
-              <div
-                v-for="row in activeRanking.rows"
-                :key="row.id"
-                class="rounded-2xl px-3 py-2.5"
-                :class="row.rank === 1 ? 'bg-teal-50/80 dark:bg-teal-500/10' : ''"
-              >
-                <div class="flex items-baseline gap-2.5">
-                  <span
-                    class="flex h-5 w-5 shrink-0 translate-y-0.5 items-center justify-center rounded-full text-[11px] tabular-nums"
-                    :class="row.rank === 1 ? 'bg-teal-600 font-semibold text-white' : 'bg-gray-100 text-gray-400 dark:bg-gray-800'"
-                  >{{ row.rank }}</span>
-                  <span class="min-w-0 flex-1 truncate text-sm text-gray-700 dark:text-gray-200" :title="row.name">{{ row.name }}</span>
-                  <span class="shrink-0 tabular-nums text-gray-900 dark:text-white" :class="row.rank === 1 ? 'text-base font-medium' : 'text-sm'">{{ formatBytes(row.bytes) }}</span>
-                  <span class="w-10 shrink-0 text-right text-xs tabular-nums text-gray-400">{{ row.share }}%</span>
-                </div>
-                <div class="ml-[30px] mt-2 h-1.5 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
-                  <div class="h-full rounded-full transition-all duration-500" :class="row.rank === 1 ? 'bg-teal-500' : 'bg-emerald-400/70'" :style="{ width: row.width + '%' }"></div>
-                </div>
+          <template v-if="rankChart">
+            <div class="mb-2 flex items-center justify-between gap-3">
+              <div class="inline-flex rounded-full bg-gray-100 p-0.5 dark:bg-gray-800">
+                <button
+                  v-for="span in [{ key: 7, label: '近 7 天' }, { key: 14, label: '近 14 天' }, { key: 30, label: '近 30 天' }]"
+                  :key="span.key"
+                  class="rounded-full px-3.5 py-1 text-xs transition-colors"
+                  :class="rankSpan === span.key ? 'bg-white font-medium text-gray-800 shadow-sm dark:bg-gray-700 dark:text-white' : 'text-gray-500 dark:text-gray-400'"
+                  @click="rankSpan = span.key"
+                >{{ span.label }}</button>
               </div>
+              <p class="shrink-0 text-xs tabular-nums text-gray-400">共用 {{ formatBytes(rankChart.total) }}</p>
+            </div>
+            <svg viewBox="0 0 320 160" class="w-full" role="img" aria-label="各订阅每日流量折线图">
+              <g v-for="g in rankChart.grid" :key="g.label">
+                <line x1="6" x2="310" :y1="g.y" :y2="g.y" stroke-dasharray="3 3" class="stroke-gray-200 dark:stroke-white/10" stroke-width="1" />
+                <text x="6" :y="g.y - 3" font-size="9" class="fill-gray-400">{{ g.label }}</text>
+              </g>
+              <line x1="6" x2="310" :y1="rankChart.baseY" :y2="rankChart.baseY" class="stroke-gray-200 dark:stroke-white/10" stroke-width="1" />
+              <g
+                v-for="line in rankChart.series"
+                :key="line.id"
+                :opacity="highlightedSub && highlightedSub !== line.id ? 0.12 : 1"
+                class="transition-opacity duration-300"
+              >
+                <polyline
+                  v-if="rankChart.dayCount > 1"
+                  :points="line.polyline"
+                  fill="none"
+                  :stroke="line.color"
+                  :stroke-width="highlightedSub === line.id ? 3 : 2"
+                  stroke-linejoin="round"
+                  stroke-linecap="round"
+                />
+                <circle
+                  v-for="(pt, i) in line.points"
+                  :key="i"
+                  :cx="pt.x"
+                  :cy="pt.y"
+                  :r="i === line.points.length - 1 ? 3 : 1.8"
+                  :fill="line.color"
+                >
+                  <title>{{ line.name }} {{ pt.label }}：{{ formatBytes(pt.v) }}</title>
+                </circle>
+              </g>
+              <text
+                v-for="(xl, i) in rankChart.xLabels"
+                :key="i"
+                :x="xl.x"
+                y="156"
+                font-size="9"
+                text-anchor="middle"
+                class="fill-gray-400"
+              >{{ xl.label }}</text>
+            </svg>
+            <p v-if="rankChart.dayCount === 1" class="text-xs text-gray-400">目前只有一天数据，攒够两天快照后会自动连成折线。</p>
+            <div class="mt-2 space-y-0.5">
+              <button
+                v-for="line in rankChart.series"
+                :key="line.id"
+                class="flex w-full items-center gap-2.5 rounded-xl px-2.5 py-1.5 text-left transition-colors"
+                :class="highlightedSub === line.id ? 'bg-teal-50/80 dark:bg-teal-500/10' : 'hover:bg-gray-50 dark:hover:bg-white/5'"
+                @click="highlightedSub = highlightedSub === line.id ? null : line.id"
+                :title="highlightedSub === line.id ? '取消高亮' : '高亮这条线'"
+              >
+                <span class="h-2.5 w-2.5 shrink-0 rounded-full" :style="{ background: line.color }"></span>
+                <span class="min-w-0 flex-1 truncate text-sm text-gray-700 dark:text-gray-200">{{ line.rank }}. {{ line.name }}</span>
+                <span class="shrink-0 text-sm font-medium tabular-nums text-gray-900 dark:text-white">{{ formatBytes(line.total) }}</span>
+                <span class="w-10 shrink-0 text-right text-xs tabular-nums text-gray-400">{{ line.share }}%</span>
+              </button>
+              <p v-if="rankChart.hiddenCount" class="px-2.5 pt-1 text-xs text-gray-400">还有 {{ rankChart.hiddenCount }} 个订阅用量较小，未画线。</p>
+              <p class="px-2.5 pt-1 text-[11px] text-gray-400">点图例可高亮单个机场的走势，再点一次取消。</p>
             </div>
           </template>
-          <p v-else class="text-sm leading-relaxed text-gray-400">排行数据记录中，攒够两天快照后这里会按天显示各订阅用了多少流量。</p>
+          <p v-else class="text-sm leading-relaxed text-gray-400">走势数据记录中，攒够两天快照后这里会按天画出各订阅的流量折线。</p>
         </div>
       </div>
       <div v-show="!isSectionHidden('heatmap')" :style="{ order: sectionOrderIndex('heatmap') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
