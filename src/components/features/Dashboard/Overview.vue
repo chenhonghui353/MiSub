@@ -470,26 +470,59 @@ const heatmap = computed(() => {
 });
 
 // 每个订阅的流量耗尽预测（近 7 天日均）
+// 每个订阅单独取自己在窗口内的首尾快照：新加入的订阅没有窗口首日记录、
+// 某天刷新失败的订阅没有最新记录时，也不能整行消失。
 const forecasts = computed(() => {
   const points = [...props.history].filter((h) => h.subs).sort((a, b) => a.date.localeCompare(b.date));
-  if (points.length < 2) return [];
-  const last = points[points.length - 1];
-  const cutoff = new Date(last.date).getTime() - 7 * 86400000;
-  const first = points.find((h) => new Date(h.date).getTime() >= cutoff) || points[0];
-  const spanDays = Math.max(1, Math.round((new Date(last.date) - new Date(first.date)) / 86400000));
-  if (first.date === last.date) return [];
+  if (!points.length) return [];
+  const lastDate = points[points.length - 1].date;
+  const cutoff = new Date(lastDate).getTime() - 7 * 86400000;
   const rows = [];
   for (const sub of enabledSubs.value) {
-    const cur = last.subs?.[sub.id];
-    const prev = first.subs?.[sub.id];
-    const info = sub.userInfo;
-    if (!cur || !prev || !info?.total) continue;
-    const usedDiff = cur.used - prev.used;
-    const remaining = Math.max(0, info.total - ((info.upload || 0) + (info.download || 0)));
-    const avgDaily = usedDiff > 0 ? usedDiff / spanDays : 0;
-    const estDays = avgDaily > 0 ? Math.floor(remaining / avgDaily) : null;
-    const estDate = formatEstDate(estDays);
-    rows.push({ id: sub.id, name: sub.name || '未命名订阅', remaining, avgDaily, estDays, estDate });
+    const traffic = trafficOf(sub);
+    const subPoints = points.filter(
+      (h) => new Date(h.date).getTime() >= cutoff && h.subs?.[sub.id]
+    );
+    const base = {
+      id: sub.id,
+      name: sub.name || '未命名订阅',
+      remaining: traffic?.remaining ?? 0,
+      avgDaily: 0,
+      estDays: null,
+      estDate: null,
+      spanDays: 0,
+      note: null,
+    };
+    if (!traffic) {
+      rows.push({ ...base, note: '暂无流量信息' });
+      continue;
+    }
+    if (subPoints.length < 2) {
+      rows.push({ ...base, note: '数据不足' });
+      continue;
+    }
+    const first = subPoints[0];
+    const last = subPoints[subPoints.length - 1];
+    const spanDays = Math.round((new Date(last.date) - new Date(first.date)) / 86400000);
+    if (spanDays < 1) {
+      rows.push({ ...base, note: '数据不足' });
+      continue;
+    }
+    const usedDiff = last.subs[sub.id].used - first.subs[sub.id].used;
+    if (usedDiff < 0) {
+      rows.push({ ...base, spanDays, note: '流量已重置' });
+      continue;
+    }
+    const avgDaily = usedDiff / spanDays;
+    const estDays = avgDaily > 0 ? Math.floor(traffic.remaining / avgDaily) : null;
+    rows.push({
+      ...base,
+      avgDaily,
+      estDays,
+      estDate: formatEstDate(estDays),
+      spanDays,
+      note: avgDaily > 0 ? null : '近期无用量',
+    });
   }
   return rows.sort((a, b) => (a.estDays ?? Infinity) - (b.estDays ?? Infinity));
 });
@@ -1178,7 +1211,7 @@ watch(
                   class="shrink-0 tabular-nums leading-none"
                   :class="row.estDays <= 3 ? 'text-red-500' : row.estDays <= 7 ? 'text-amber-600 dark:text-amber-400' : row.estDays <= 30 ? 'text-teal-600 dark:text-teal-400' : 'text-emerald-600 dark:text-emerald-400'"
                 ><span class="text-xl font-bold">{{ row.estDays }}</span> <span class="text-xs font-medium">天</span></span>
-                <span v-else class="shrink-0 text-sm text-gray-400">近期无用量</span>
+                <span v-else class="shrink-0 text-sm text-gray-400">{{ row.note || '近期无用量' }}</span>
               </div>
               <div v-if="row.estDays !== null" class="mt-2 h-1.5 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
                 <div
@@ -1188,7 +1221,7 @@ watch(
                 ></div>
               </div>
               <p class="mt-1.5 text-xs tabular-nums text-gray-400">
-                <template v-if="row.estDays !== null">预计 {{ row.estDate }} 耗尽 · </template>剩余 {{ formatBytes(row.remaining) }} · 日均 {{ formatBytes(row.avgDaily) }}
+                <template v-if="row.estDays !== null">预计 {{ row.estDate }} 耗尽 · </template>剩余 {{ formatBytes(row.remaining) }}<template v-if="row.avgDaily > 0"> · 日均 {{ formatBytes(row.avgDaily) }}（近 {{ row.spanDays }} 天）</template><template v-else-if="row.note === '数据不足'"> · 攒够两天快照后预测</template><template v-else-if="row.note === '流量已重置'"> · 重新积累后预测</template>
               </p>
             </div>
           </div>
