@@ -70,3 +70,20 @@ describe('local report subscriptions', () => {
     expect(result.unknown[0].reason).toBe('unknown_report_key');
   });
 });
+
+import { preserveLocalReports } from '../../functions/modules/api-handler.js';
+
+describe('preserveLocalReports', () => {
+  it('旧页面保存时保留 KV 里更新的本地上报流量', () => {
+    const current = [{
+      id: 'ningning', name: '宁宁', sourceType: 'local', reportKey: 'report-key-123456',
+      url: 'local://report/report-key-123456', nodeCount: 70,
+      userInfo: { upload: 1, download: 2, total: 1000 }, lastLocalReportAt: 200,
+    }];
+    const stale = [{ ...current[0], nodeCount: 0, userInfo: undefined, lastLocalReportAt: undefined }];
+    const merged = preserveLocalReports(current, stale);
+    expect(merged[0].userInfo.total).toBe(1000);
+    expect(merged[0].nodeCount).toBe(70);
+    expect(merged[0].lastLocalReportAt).toBe(200);
+  });
+});

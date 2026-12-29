@@ -195,9 +195,27 @@ const handleBeforeUnload = (event) => {
   }
 };
 
+let lastDataFetchAt = 0;
+const refreshDataWhenVisible = async () => {
+  if (document.visibilityState !== 'visible' || isDirty.value) return;
+  if (Date.now() - lastDataFetchAt < 30 * 1000) return;
+  lastDataFetchAt = Date.now();
+  try {
+    await dataStore.fetchData();
+    const trafficData = await fetchTrafficHistory();
+    trafficHistory.value = trafficData.history;
+    periodUsage.value = trafficData.periodUsage;
+  } catch {
+    // 切回页面时刷新失败不打断使用，下一次可见时再试
+  }
+};
+
 onMounted(() => {
+  lastDataFetchAt = Date.now();
   initializeState();
   window.addEventListener('beforeunload', handleBeforeUnload);
+  document.addEventListener('visibilitychange', refreshDataWhenVisible);
+  window.addEventListener('focus', refreshDataWhenVisible);
   const savedViewMode = localStorage.getItem('manualNodeViewMode');
   if (savedViewMode) {
     manualNodeViewMode.value = savedViewMode;
@@ -208,6 +226,8 @@ onMounted(() => {
 
 onUnmounted(() => {
   window.removeEventListener('beforeunload', handleBeforeUnload);
+  document.removeEventListener('visibilitychange', refreshDataWhenVisible);
+  window.removeEventListener('focus', refreshDataWhenVisible);
   // 停止订阅自动更新定时器
   stopAutoUpdate();
 });

@@ -9,7 +9,7 @@ import { authMiddleware, handleLogin, handleLogout, createUnauthorizedResponse }
 import { sendTgNotification, checkAndNotify } from './notifications.js';
 
 import { KV_KEY_SUBS, KV_KEY_PROFILES, KV_KEY_SETTINGS, DEFAULT_SETTINGS as defaultSettings } from './config.js';
-import { isCloudSubscription } from './subscription-source.js';
+import { isCloudSubscription, isLocalReportSubscription } from './subscription-source.js';
 
 /**
  * 获取存储适配器实例
@@ -19,6 +19,30 @@ import { isCloudSubscription } from './subscription-source.js';
 async function getStorageAdapter(env) {
     const storageType = await StorageFactory.getStorageType(env);
     return StorageFactory.createAdapter(env, storageType);
+}
+
+/**
+ * 前端页面可能在本地上报到达前就已打开。保存时保留 KV 里更新的本地上报字段，
+ * 避免旧页面把刚上报的流量覆盖掉；删除本地订阅时不复活已删除项。
+ */
+export function preserveLocalReports(currentMisubs, finalMisubs) {
+    if (!Array.isArray(finalMisubs)) return finalMisubs;
+    const currentById = new Map((currentMisubs || []).map((sub) => [sub.id, sub]));
+    return finalMisubs.map((sub) => {
+        if (!isLocalReportSubscription(sub)) return sub;
+        const current = currentById.get(sub.id);
+        if (!current || !isLocalReportSubscription(current)) return sub;
+        const currentReportAt = Number(current.lastLocalReportAt || 0);
+        const finalReportAt = Number(sub.lastLocalReportAt || 0);
+        if (!current.userInfo || (currentReportAt <= finalReportAt && sub.userInfo)) return sub;
+        return {
+            ...sub,
+            userInfo: current.userInfo,
+            nodeCount: current.nodeCount || sub.nodeCount || 0,
+            lastLocalReportAt: current.lastLocalReportAt,
+            providerUpdatedAt: current.providerUpdatedAt,
+        };
+    });
 }
 
 /**
@@ -120,6 +144,9 @@ export async function handleMisubsSave(request, env) {
                 }, 400);
             }
         }
+
+        const currentMisubsForMerge = await storageAdapter.get(KV_KEY_SUBS).then(res => res || []);
+        finalMisubs = preserveLocalReports(currentMisubsForMerge, finalMisubs);
 
         // 步骤4: 获取设置（带错误处理）
         let settings;
