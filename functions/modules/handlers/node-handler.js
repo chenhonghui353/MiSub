@@ -1,20 +1,24 @@
 /**
  * 节点处理器模块
  * 处理节点数量统计、批量更新等节点相关API请求
+ *
+ * 拉取策略（防机场频繁拉取限制）：一次刷新只拉订阅一次，同一次响应
+ * 解析流量头 + 节点数，缺项才补拉一次；连续失败 3 次熔断，自动拉取
+ * 直接跳过，手动单订阅刷新带 force 可绕过重试。见 ../fetch-guard.js。
  */
 
 import { StorageFactory } from '../../storage-adapter.js';
 import { createJsonResponse, createErrorResponse } from '../utils.js';
-import { parseNodeList } from '../utils/node-parser.js';
-
-// 创建用于全局匹配的协议正则表达式
-const NODE_PROTOCOL_GLOBAL_REGEX = new RegExp('^(ss|ssr|vmess|vless|trojan|hysteria2?|hy|hy2|tuic|anytls|socks5):\\/\\/', 'gm');
+import {
+    loadFetchGuard,
+    hashSubscriptionUrl,
+    fetchSubscriptionInfo,
+    blockedResultFields,
+} from '../fetch-guard.js';
 
 /**
  * 获取订阅节点数量和用户信息
- * @param {Object} request - HTTP请求对象
- * @param {Object} env - Cloudflare环境对象
- * @returns {Promise<Response>} HTTP响应
+ * 请求体：{ url, force? }，force 仅手动单订阅刷新时传 true，可绕过熔断重试一次。
  */
 export async function handleNodeCountRequest(request, env) {
     if (request.method !== 'POST') {
@@ -22,167 +26,49 @@ export async function handleNodeCountRequest(request, env) {
     }
 
     try {
-        const { url: subUrl } = await request.json();
+        const { url: subUrl, force = false } = await request.json();
         if (!subUrl || typeof subUrl !== 'string' || !/^https?:\/\//.test(subUrl)) {
             return createErrorResponse('Invalid or missing url', 'NodeHandler', 400);
         }
 
-        const result = { count: 0, userInfo: null };
-        let trafficRequestSucceeded = false;
-        let nodeCountRequestSucceeded = false;
-        let fetchError = null;
+        const guard = await loadFetchGuard(env);
+        const hash = await hashSubscriptionUrl(subUrl);
 
-        try {
-            // 使用统一的User-Agent策略
-            const fetchOptions = {
-                headers: { 'User-Agent': 'v2rayN/7.23' },
-                redirect: "follow",
-                cf: { insecureSkipVerify: true }
-            };
-            const trafficFetchOptions = {
-                headers: { 'User-Agent': 'clash-verge/v2.4.3' },
-                redirect: "follow",
-                cf: { insecureSkipVerify: true }
-            };
+        // 熔断中且非手动强制刷新：不发起上游请求，直接跳过
+        if (guard.isBlocked(hash, { force: force === true })) {
+            return createJsonResponse({
+                count: 0,
+                userInfo: null,
+                ...blockedResultFields(guard.failuresOf(hash)),
+            });
+        }
 
-            const trafficRequest = fetch(new Request(subUrl, trafficFetchOptions));
-            const nodeCountRequest = fetch(new Request(subUrl, fetchOptions));
+        const fetched = await fetchSubscriptionInfo(subUrl);
+        const result = { count: fetched.count, userInfo: fetched.userInfo };
 
-            // 使用 Promise.allSettled 替换 Promise.all
-            const responses = await Promise.allSettled([trafficRequest, nodeCountRequest]);
-
-            // 1. 处理流量请求的结果
-            if (responses[0].status === 'fulfilled' && responses[0].value.ok) {
-                const trafficResponse = responses[0].value;
-                const userInfoHeader = trafficResponse.headers.get('subscription-userinfo');
-                if (userInfoHeader) {
-                    const info = {};
-                    userInfoHeader.split(';').forEach(part => {
-                        const [key, value] = part.trim().split('=');
-                        if (key && value) info[key] = /^\d+$/.test(value) ? Number(value) : value;
-                    });
-                    result.userInfo = info;
-                    trafficRequestSucceeded = true;
-                }
-            } else if (responses[0].status === 'rejected') {
-                fetchError = responses[0].reason;
-                console.error('Traffic request failed:', responses[0].reason);
-            } else if (responses[0].status === 'fulfilled' && !responses[0].value.ok) {
-                fetchError = new Error(`HTTP ${responses[0].value.status}: ${responses[0].value.statusText}`);
-                console.error('Traffic request returned error:', responses[0].value.status);
-            }
-
-            // 2. 处理节点数请求的结果
-            if (responses[1].status === 'fulfilled' && responses[1].value.ok) {
-                const nodeCountResponse = responses[1].value;
-                const text = await nodeCountResponse.text();
-
-                console.log(`[DEBUG] Node count API: Raw text length: ${text.length}`);
-                console.log(`[DEBUG] Node count API: Raw text preview:`, text.substring(0, 200) + '...');
-
-                // 使用与预览功能相同的节点解析逻辑
-                try {
-                    // 使用 parseNodeList 函数，与预览功能完全一致
-                    const parsedNodes = parseNodeList(text);
-                    console.log(`[DEBUG] Node count API: Parsed ${parsedNodes.length} nodes using parseNodeList`);
-                    result.count = parsedNodes.length;
-                    nodeCountRequestSucceeded = true;
-                } catch (e) {
-                    // 解析失败，尝试简单统计
-                    console.error('Node count parse error:', e);
-                    console.log(`[DEBUG] Node count API: Falling back to regex count`);
-                    try {
-                        const cleanedText = text.replace(/\s/g, '');
-                        const base64Regex = /^[A-Za-z0-9+\/=]+$/;
-                        if (base64Regex.test(cleanedText) && cleanedText.length >= 20) {
-                            console.log(`[DEBUG] Node count API: Base64 content detected, decoding...`);
-                            const binaryString = atob(cleanedText);
-                            const bytes = new Uint8Array(binaryString.length);
-                            for (let i = 0; i < binaryString.length; i++) {
-                                bytes[i] = binaryString.charCodeAt(i);
-                            }
-                            const processedText = new TextDecoder('utf-8').decode(bytes);
-                            console.log(`[DEBUG] Node count API: Decoded text length: ${processedText.length}`);
-                            const lineMatches = processedText.match(NODE_PROTOCOL_GLOBAL_REGEX);
-                            console.log(`[DEBUG] Node count API: Regex matches in decoded text: ${lineMatches ? lineMatches.length : 0}`);
-                            if (lineMatches) {
-                                result.count = lineMatches.length;
-                                nodeCountRequestSucceeded = true;
-                            }
-                        } else {
-                            console.log(`[DEBUG] Node count API: Using raw text regex match`);
-                            const lineMatches = text.match(NODE_PROTOCOL_GLOBAL_REGEX);
-                            console.log(`[DEBUG] Node count API: Regex matches in raw text: ${lineMatches ? lineMatches.length : 0}`);
-                            if (lineMatches) {
-                                result.count = lineMatches.length;
-                                nodeCountRequestSucceeded = true;
-                            }
-                        }
-                    } catch {
-                        // 最后降级到原始文本统计
-                        console.log(`[DEBUG] Node count API: Final fallback to raw text regex`);
-                        const lineMatches = text.match(NODE_PROTOCOL_GLOBAL_REGEX);
-                        console.log(`[DEBUG] Node count API: Final regex matches: ${lineMatches ? lineMatches.length : 0}`);
-                        if (lineMatches) {
-                            result.count = lineMatches.length;
-                            nodeCountRequestSucceeded = true;
-                        }
-                    }
-                }
-            } else if (responses[1].status === 'rejected') {
-                if (!fetchError) fetchError = responses[1].reason;
-                console.error('Node count request failed:', responses[1].reason);
-            } else if (responses[1].status === 'fulfilled' && !responses[1].value.ok) {
-                if (!fetchError) fetchError = new Error(`HTTP ${responses[1].value.status}: ${responses[1].value.statusText}`);
-                console.error('Node count request returned error:', responses[1].value.status);
-            }
-
-            // 检查是否两个请求都失败了
-            if (!trafficRequestSucceeded && !nodeCountRequestSucceeded) {
-                // 两个请求都失败,返回错误信息
-                let errorType = 'fetch_failed';
-                let errorMessage = '订阅获取失败';
-
-                if (fetchError) {
-                    if (fetchError.name === 'AbortError' || fetchError.message?.includes('timeout')) {
-                        errorType = 'timeout';
-                        errorMessage = '订阅请求超时';
-                    } else if (fetchError.message?.includes('network') || fetchError.message?.includes('fetch')) {
-                        errorType = 'network';
-                        errorMessage = '网络连接失败';
-                    } else if (fetchError.message?.includes('HTTP')) {
-                        errorType = 'server';
-                        errorMessage = fetchError.message;
-                    }
-                }
-
-                console.error(`[Node Count] Both requests failed for ${subUrl}:`, errorMessage);
-                result.error = errorMessage;
-                result.errorType = errorType;
-                return createJsonResponse(result);
-            }
-
-            // 只有在至少获取到一个有效信息时，才更新数据库
-            if (result.userInfo || result.count > 0) {
-                const storageAdapter = StorageFactory.createAdapter(env, await StorageFactory.getStorageType(env));
-                const originalSubs = await storageAdapter.get('misub_subscriptions_v1') || [];
-                const allSubs = JSON.parse(JSON.stringify(originalSubs)); // 深拷贝
-                const subToUpdate = allSubs.find(s => s.url === subUrl);
-
-                if (subToUpdate) {
-                    subToUpdate.nodeCount = result.count;
-                    subToUpdate.userInfo = result.userInfo;
-
-                    await storageAdapter.put('misub_subscriptions_v1', allSubs);
-                }
-            }
-
-        } catch (e) {
-            // 节点计数处理错误
-            console.error('Node count processing error:', e);
-            result.error = `处理失败: ${e.message}`;
-            result.errorType = 'processing_error';
+        if (!fetched.success) {
+            const failures = guard.recordFailure(hash, fetched.error);
+            await guard.save();
+            result.error = fetched.errorType === 'server'
+                ? fetched.error.message
+                : '订阅获取失败';
+            result.errorType = fetched.errorType;
+            result.failures = failures;
             return createJsonResponse(result);
+        }
+
+        guard.recordSuccess(hash);
+        await guard.save();
+
+        // 只更新本次确实拿到的字段，缺项保留原有 nodeCount/userInfo 不清零
+        const storageAdapter = StorageFactory.createAdapter(env, await StorageFactory.getStorageType(env));
+        const originalSubs = await storageAdapter.get('misub_subscriptions_v1') || [];
+        const allSubs = JSON.parse(JSON.stringify(originalSubs));
+        const subToUpdate = allSubs.find(s => s.url === subUrl);
+        if (subToUpdate) {
+            if (result.count > 0) subToUpdate.nodeCount = result.count;
+            if (result.userInfo) subToUpdate.userInfo = result.userInfo;
+            await storageAdapter.put('misub_subscriptions_v1', allSubs);
         }
 
         return createJsonResponse(result);
@@ -193,9 +79,8 @@ export async function handleNodeCountRequest(request, env) {
 
 /**
  * 批量更新节点信息
- * @param {Object} request - HTTP请求对象
- * @param {Object} env - Cloudflare环境对象
- * @returns {Promise<Response>} HTTP响应
+ * 每订阅只拉一次，同一次响应返回 nodeCount + userInfo，前端无需再逐个拉。
+ * 熔断中的订阅跳过（不带 force），结果标明 skipped/blocked，原有数据保留。
  */
 export async function handleBatchUpdateNodesRequest(request, env) {
     if (request.method !== 'POST') {
@@ -204,9 +89,8 @@ export async function handleBatchUpdateNodesRequest(request, env) {
 
     try {
         const requestData = await request.json();
-        const { subscriptionIds, userAgent = 'MiSub-Batch-Update/1.0' } = requestData;
+        const { subscriptionIds } = requestData;
 
-        // 验证必需参数
         if (!subscriptionIds || !Array.isArray(subscriptionIds) || subscriptionIds.length === 0) {
             return createJsonResponse({
                 error: '请提供要更新的订阅ID列表'
@@ -216,7 +100,6 @@ export async function handleBatchUpdateNodesRequest(request, env) {
         const storageAdapter = StorageFactory.createAdapter(env, await StorageFactory.getStorageType(env));
         const allSubscriptions = await storageAdapter.get('misub_subscriptions_v1') || [];
 
-        // 过滤出要更新的订阅
         const targetSubscriptions = allSubscriptions.filter(sub =>
             subscriptionIds.includes(sub.id) && sub.enabled && sub.url && sub.url.startsWith('http')
         );
@@ -227,75 +110,55 @@ export async function handleBatchUpdateNodesRequest(request, env) {
             }, 400);
         }
 
-        // 并行获取所有订阅的节点
-        const updatePromises = targetSubscriptions.map(async (subscription) => {
-            try {
-                const response = await fetch(new Request(subscription.url, {
-                    headers: { 'User-Agent': userAgent },
-                    redirect: "follow",
-                    cf: { insecureSkipVerify: true }
-                }));
+        const guard = await loadFetchGuard(env);
 
-                if (!response.ok) {
-                    throw new Error(`HTTP ${response.status}: ${response.statusText}`);
-                }
+        const results = await Promise.all(targetSubscriptions.map(async (subscription) => {
+            const base = {
+                subscriptionId: subscription.id,
+                subscriptionName: subscription.name,
+                lastUpdated: new Date().toISOString(),
+            };
+            const hash = await hashSubscriptionUrl(subscription.url);
 
-                const text = await response.text();
-
-                // 使用与预览功能相同的解码和节点统计逻辑
-                let nodeCount = 0;
-                try {
-                    // 使用 parseNodeList 函数，与预览功能完全一致
-                    const parsedNodes = parseNodeList(text);
-                    nodeCount = parsedNodes.length;
-                } catch (e) {
-                    // 解码失败，尝试简单统计
-                    console.error('Batch update decode error:', e);
-                    try {
-                        const cleanedText = text.replace(/\s/g, '');
-                        const base64Regex = /^[A-Za-z0-9+\/=]+$/;
-                        if (base64Regex.test(cleanedText) && cleanedText.length >= 20) {
-                            const binaryString = atob(cleanedText);
-                            const bytes = new Uint8Array(binaryString.length);
-                            for (let i = 0; i < binaryString.length; i++) {
-                                bytes[i] = binaryString.charCodeAt(i);
-                            }
-                            const processedText = new TextDecoder('utf-8').decode(bytes);
-                            nodeCount = (processedText.match(NODE_PROTOCOL_GLOBAL_REGEX) || []).length;
-                        } else {
-                            nodeCount = (text.match(NODE_PROTOCOL_GLOBAL_REGEX) || []).length;
-                        }
-                    } catch {
-                        // 如果都失败，使用原始文本进行统计
-                        nodeCount = (text.match(NODE_PROTOCOL_GLOBAL_REGEX) || []).length;
-                    }
-                }
-
+            if (guard.isBlocked(hash)) {
                 return {
-                    subscriptionId: subscription.id,
-                    subscriptionName: subscription.name,
-                    success: true,
-                    nodeCount,
-                    error: null,
-                    lastUpdated: new Date().toISOString()
-                };
-            } catch (e) {
-                return {
-                    subscriptionId: subscription.id,
-                    subscriptionName: subscription.name,
+                    ...base,
                     success: false,
-                    nodeCount: 0,
-                    error: e.message,
-                    lastUpdated: new Date().toISOString()
+                    nodeCount: subscription.nodeCount || 0,
+                    userInfo: subscription.userInfo || null,
+                    ...blockedResultFields(guard.failuresOf(hash)),
                 };
             }
-        });
 
-        // 等待所有更新完成
-        const results = await Promise.all(updatePromises);
+            const fetched = await fetchSubscriptionInfo(subscription.url);
+            if (!fetched.success) {
+                const failures = guard.recordFailure(hash, fetched.error);
+                return {
+                    ...base,
+                    success: false,
+                    nodeCount: subscription.nodeCount || 0,
+                    userInfo: subscription.userInfo || null,
+                    error: fetched.error.message,
+                    errorType: fetched.errorType,
+                    failures,
+                };
+            }
 
-        // 统计结果
+            guard.recordSuccess(hash);
+            return {
+                ...base,
+                success: true,
+                nodeCount: fetched.count > 0 ? fetched.count : (subscription.nodeCount || 0),
+                userInfo: fetched.userInfo || subscription.userInfo || null,
+                error: null,
+            };
+        }));
+
+        // 一次批量运行只写一次熔断状态
+        await guard.save();
+
         const successfulUpdates = results.filter(r => r.success);
+        const skippedUpdates = results.filter(r => r.skipped);
         const totalNodes = successfulUpdates.reduce((sum, r) => sum + r.nodeCount, 0);
 
         return createJsonResponse({
@@ -305,6 +168,7 @@ export async function handleBatchUpdateNodesRequest(request, env) {
                 totalSubscriptions: targetSubscriptions.length,
                 successfulUpdates: successfulUpdates.length,
                 failedUpdates: targetSubscriptions.length - successfulUpdates.length,
+                skippedUpdates: skippedUpdates.length,
                 totalNodes
             }
         });

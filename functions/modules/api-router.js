@@ -35,6 +35,11 @@ import {
     handleCleanNodesRequest,
     handleHealthCheckRequest
 } from './handlers/node-handler.js';
+import {
+    loadFetchGuard,
+    hashSubscriptionUrl,
+    parseUserInfoHeader,
+} from './fetch-guard.js';
 
 // 常量定义
 const OLD_KV_KEY = 'misub_data_v1';
@@ -525,9 +530,18 @@ async function handleRegionDistribution(request, env) {
             };
         }
     };
+    const guard = await loadFetchGuard(env);
+    const skipped = [];
     await Promise.all(allSubs.filter((sub) => sub.enabled).map(async (sub) => {
         if (!sub.url?.startsWith('http')) {
             if (sub.name) addNames([sub.name]); // 手动节点
+            return;
+        }
+        const hash = await hashSubscriptionUrl(sub.url);
+        // 熔断中：不拉取，该订阅地区分布标为跳过
+        if (guard.isBlocked(hash)) {
+            skipped.push(sub.name || '未命名订阅');
+            if (sub.id) bySubscription[sub.id] = { regions: [], totalNodes: 0, failed: true, skipped: true, blocked: true };
             return;
         }
         try {
@@ -540,17 +554,27 @@ async function handleRegionDistribution(request, env) {
                 new Promise((_, reject) => setTimeout(() => reject(new Error('Timeout')), 10000))
             ]);
             if (!res.ok) throw new Error(`HTTP ${res.status}`);
-            addNames(extractNodeNames(await res.text()), sub.id);
-        } catch {
+            const userInfo = parseUserInfoHeader(res.headers.get('subscription-userinfo'));
+            const names = extractNodeNames(await res.text());
+            // 成功判定与其它拉取一致：拿到流量头或节点数 > 0
+            if (!userInfo && names.length === 0) throw new Error('无流量信息且节点数为 0');
+            guard.recordSuccess(hash);
+            addNames(names, sub.id);
+        } catch (e) {
+            guard.recordFailure(hash, e);
             failed.push(sub.name || '未命名订阅');
             if (sub.id) bySubscription[sub.id] = { regions: [], totalNodes: 0, failed: true };
         }
     }));
+    await guard.save();
     const regions = Object.entries(counts)
         .map(([name, count]) => ({ name, count }))
         .sort((a, b) => b.count - a.count);
-    const result = { regions, totalNodes, failed, bySubscription, cachedAt: Date.now() };
-    await env.MISUB_KV.put(KV_KEY_REGION_CACHE, JSON.stringify(result));
+    const result = { regions, totalNodes, failed, skipped, bySubscription, cachedAt: Date.now() };
+    // 全失败/全熔断跳过的空结果不写缓存，避免恢复后 6 小时内仍看不到数据
+    if (totalNodes > 0) {
+        await env.MISUB_KV.put(KV_KEY_REGION_CACHE, JSON.stringify(result));
+    }
     await cleanupLegacyKvCache(env);
     return createJsonResponse({ success: true, ...result, fromCache: false });
 }

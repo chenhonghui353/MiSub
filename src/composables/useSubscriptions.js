@@ -87,7 +87,7 @@ export function useSubscriptions(markDirty) {
     subsCurrentPage.value = page;
   }
 
-  async function handleUpdateNodeCount(subId, isInitialLoad = false) {
+  async function handleUpdateNodeCount(subId, isInitialLoad = false, { force = null, quietBlocked = false } = {}) {
     // Find in the filtered list
     const subToUpdate = subscriptions.value.find(s => s.id === subId);
     if (!subToUpdate) return;
@@ -110,7 +110,8 @@ export function useSubscriptions(markDirty) {
     }, 30000); // 30秒超时保护
 
     try {
-      const data = await fetchNodeCount(subToUpdate.url);
+      // 手动单订阅刷新带 force，可绕过连续失败熔断重试一次；静默/批量降级不带
+      const data = await fetchNodeCount(subToUpdate.url, { force: force ?? !isInitialLoad });
 
       // 清除超时保护
       clearTimeout(timeoutId);
@@ -140,15 +141,25 @@ export function useSubscriptions(markDirty) {
             userMessage = `${subToUpdate.name || '订阅'} 更新失败: ${data.error}`;
         }
 
-        if (!isInitialLoad) showToast(userMessage, 'error');
+        if (data.blocked || data.skipped) {
+          // 熔断跳过：静默刷新不弹，手动刷新说明原因与恢复方式
+          if (!isInitialLoad && !quietBlocked) {
+            showToast(`${subToUpdate.name || '订阅'} 连续失败 ${data.failures || 3} 次，已暂停自动拉取，手动刷新该订阅可重试`, 'warning');
+          }
+        } else if (!isInitialLoad) {
+          if ((data.failures || 0) >= 3) {
+            userMessage = `${subToUpdate.name || '订阅'} 连续失败 ${data.failures} 次，已暂停自动拉取，手动刷新该订阅可重试`;
+          }
+          showToast(userMessage, 'error');
+        }
         console.error(`[handleUpdateNodeCount] Failed for ${subToUpdate.name}:`, data.error);
 
         // 失败时不调用 markDirty(),避免误导用户
       } else {
         // 成功获取数据
         // Direct mutation works because subToUpdate is a reactive object from the store
-        subToUpdate.nodeCount = data.count || 0;
-        subToUpdate.userInfo = data.userInfo || null;
+        if (data.count > 0) subToUpdate.nodeCount = data.count;
+        if (data.userInfo) subToUpdate.userInfo = data.userInfo;
 
         if (!isInitialLoad) {
           showToast(`${subToUpdate.name || '订阅'} 更新成功！`, 'success');
@@ -238,9 +249,10 @@ export function useSubscriptions(markDirty) {
           result.results.forEach(updateResult => {
             if (updateResult.success) {
               // Find in filtered list
-              const sub = subscriptions.value.find(s => s.id === updateResult.id);
+              const sub = subscriptions.value.find(s => s.id === (updateResult.subscriptionId || updateResult.id));
               if (sub) {
-                sub.nodeCount = updateResult.nodeCount;
+                if (updateResult.nodeCount > 0) sub.nodeCount = updateResult.nodeCount;
+                if (updateResult.userInfo) sub.userInfo = updateResult.userInfo;
                 successCount++;
               }
             }
@@ -252,7 +264,7 @@ export function useSubscriptions(markDirty) {
           showToast(`批量更新失败: ${result.message}`, 'error');
           showToast('正在降级到逐个更新模式...', 'info');
           for (const sub of subsToUpdate) {
-            await handleUpdateNodeCount(sub.id);
+            await handleUpdateNodeCount(sub.id, false, { force: false, quietBlocked: true });
           }
         }
       } catch (error) {
@@ -272,7 +284,7 @@ export function useSubscriptions(markDirty) {
         showToast(userMessage, 'error');
 
         for (const sub of subsToUpdate) {
-          await handleUpdateNodeCount(sub.id);
+          await handleUpdateNodeCount(sub.id, false, { force: false, quietBlocked: true });
         }
       }
     } else {
@@ -298,6 +310,7 @@ export function useSubscriptions(markDirty) {
 
       if (result && result.success) {
         let successCount = 0;
+        let skippedCount = 0;
         const resultList = Array.isArray(result.results) ? result.results : [];
 
         resultList.forEach(updateResult => {
@@ -306,29 +319,24 @@ export function useSubscriptions(markDirty) {
           if (!sub) return;
 
           if (updateResult.success) {
-            sub.nodeCount = updateResult.nodeCount || 0;
+            // 批量接口同一次拉取已带回 nodeCount + userInfo，不再逐个拉
+            if (updateResult.nodeCount > 0) sub.nodeCount = updateResult.nodeCount;
+            if (updateResult.userInfo) sub.userInfo = updateResult.userInfo;
             successCount++;
+          } else if (updateResult.skipped || updateResult.blocked) {
+            // 熔断跳过：保留原有 nodeCount/userInfo，不算成功
+            skippedCount++;
           }
         });
 
-        for (const sub of subsToUpdate) {
-          try {
-            const data = await fetchNodeCount(sub.url);
-            if (!data?.error && data.userInfo) {
-              sub.userInfo = data.userInfo;
-            }
-          } catch {
-            // ignore
-          }
-        }
-
-        const failedCount = subsToUpdate.length - successCount;
-        showToast(`全部刷新完成：成功 ${successCount}/${subsToUpdate.length}，失败 ${failedCount}`, 'success');
+        const failedCount = subsToUpdate.length - successCount - skippedCount;
+        const skippedText = skippedCount > 0 ? `，已暂停自动拉取跳过 ${skippedCount}（手动刷新单个订阅可重试）` : '';
+        showToast(`全部刷新完成：成功 ${successCount}/${subsToUpdate.length}，失败 ${failedCount}${skippedText}`, skippedCount > 0 ? 'warning' : 'success');
         markDirty();
       } else {
         showToast(`全部刷新失败: ${result?.message || '未知错误'}`, 'error');
         for (const sub of subsToUpdate) {
-          await handleUpdateNodeCount(sub.id);
+          await handleUpdateNodeCount(sub.id, false, { force: false, quietBlocked: true });
         }
       }
     } catch (error) {

@@ -84,7 +84,7 @@ export async function saveMisubs(misubs, profiles) {
     }
 }
 
-export async function fetchNodeCount(subUrl) {
+export async function fetchNodeCount(subUrl, { force = false } = {}) {
     try {
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 10000); // 10秒超时
@@ -92,7 +92,7 @@ export async function fetchNodeCount(subUrl) {
         const res = await fetch('/api/node_count', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ url: subUrl }),
+            body: JSON.stringify({ url: subUrl, force }),
             signal: controller.signal
         });
 
@@ -105,7 +105,7 @@ export async function fetchNodeCount(subUrl) {
 
         return await res.json();
     } catch (e) {
-        console.error(`[fetchNodeCount] Failed for ${subUrl}:`, e);
+        console.error('[fetchNodeCount] Failed:', e);
 
         // 分析错误类型并返回友好的错误信息
         let errorType = 'unknown';

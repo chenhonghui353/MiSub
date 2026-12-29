@@ -4,7 +4,7 @@
  */
 
 import { formatBytes } from './utils.js';
-import { KV_KEY_SUBS, KV_KEY_SETTINGS, DEFAULT_SETTINGS, SYSTEM_CONSTANTS } from './config.js';
+import { KV_KEY_SUBS, KV_KEY_SETTINGS, DEFAULT_SETTINGS } from './config.js';
 import {
     KV_KEY_TRAFFIC_HISTORY,
     beijingParts,
@@ -12,6 +12,13 @@ import {
     recordHourlyTrafficSnapshot,
     trimDailyTrafficHistory,
 } from './traffic-history.js';
+import {
+    loadFetchGuard,
+    hashSubscriptionUrl,
+    fetchSubscriptionInfo,
+    parseUserInfoHeader,
+    PRIMARY_USER_AGENT,
+} from './fetch-guard.js';
 
 /**
  * 发送Telegram基础通知
@@ -186,42 +193,53 @@ async function handleHourlyCronTrigger(env) {
     const allSubs = JSON.parse(JSON.stringify(originalSubs));
     const candidates = allSubs.filter((sub) => sub.enabled && sub.url?.startsWith('http'));
 
+    const guard = await loadFetchGuard(env);
     const results = await Promise.all(candidates.map(async (sub) => {
+        const hash = await hashSubscriptionUrl(sub.url);
+        // 熔断中：跳过拉取，时段快照继续用该订阅上次的 userInfo 计入总量
+        if (guard.isBlocked(hash)) return 'skipped';
         const controller = new AbortController();
         const timeoutId = setTimeout(() => controller.abort(), 8000);
         try {
             const response = await fetch(new Request(sub.url, {
-                headers: { 'User-Agent': 'clash-verge/v2.4.3' },
+                headers: { 'User-Agent': PRIMARY_USER_AGENT },
                 redirect: 'follow',
                 cf: { insecureSkipVerify: true },
                 signal: controller.signal,
             }));
             const header = response.headers.get('subscription-userinfo');
             try { await response.body?.cancel(); } catch { /* 响应体不需要读取 */ }
-            if (!response.ok || !header) return false;
+            if (!response.ok || !header) {
+                guard.recordFailure(hash, new Error(response.ok ? '无流量信息' : `HTTP ${response.status}`));
+                return false;
+            }
 
-            const info = {};
-            header.split(';').forEach((part) => {
-                const [key, value] = part.trim().split('=');
-                if (key && value) info[key] = /^\d+$/.test(value) ? Number(value) : value;
-            });
+            const info = parseUserInfoHeader(header) || {};
             const upload = Number(info.upload || 0);
             const download = Number(info.download || 0);
             const total = Number(info.total || 0);
-            if (![upload, download, total].every(Number.isFinite) || total <= 0) return false;
+            if (![upload, download, total].every(Number.isFinite) || total <= 0) {
+                guard.recordFailure(hash, new Error('流量信息无效'));
+                return false;
+            }
 
             sub.userInfo = { ...info, upload, download, total };
+            guard.recordSuccess(hash);
             return true;
         } catch (error) {
             console.error(`[Hourly Cron] Traffic request failed for ${sub.name || '未命名'}:`, error.message);
+            guard.recordFailure(hash, error);
             return false;
         } finally {
             clearTimeout(timeoutId);
         }
     }));
+    // 一次整点运行只写一次熔断状态
+    await guard.save();
 
-    const updatedCount = results.filter(Boolean).length;
-    const failedCount = results.length - updatedCount;
+    const updatedCount = results.filter((r) => r === true).length;
+    const skippedCount = results.filter((r) => r === 'skipped').length;
+    const failedCount = results.length - updatedCount - skippedCount;
     // 不回写订阅表，避免整点记录与用户正在保存的订阅编辑互相覆盖。
 
     const REASONABLE_LIMIT = 10 * 1024 ** 5;
@@ -239,7 +257,7 @@ async function handleHourlyCronTrigger(env) {
 
     const timestamp = Date.now();
     let recorded = false;
-    if (updatedCount > 0 && total > 0 && env.MISUB_KV) {
+    if (total > 0 && env.MISUB_KV) {
         await recordHourlyTrafficSnapshot(env, {
             timestamp,
             totalUsed,
@@ -260,6 +278,7 @@ async function handleHourlyCronTrigger(env) {
             total: candidates.length,
             updated: updatedCount,
             failed: failedCount,
+            skipped: skippedCount,
         },
     };
     console.log('[Hourly Cron] Completed:', summary.summary);
@@ -286,89 +305,62 @@ export async function handleCronTrigger(env) {
     const allSubs = JSON.parse(JSON.stringify(originalSubs)); // 深拷贝以便比较
     const settings = await storageAdapter.get(KV_KEY_SETTINGS) || DEFAULT_SETTINGS;
 
-    const nodeRegex = /^(ss|ssr|vmess|vless|trojan|hysteria2?|hy|hy2|tuic|anytls|socks5):\/\//gm;
     let changesMade = false;
     let updatedCount = 0;
     let failedCount = 0;
+    let skippedCount = 0;
     const failedSubscriptions = [];
+    const guard = await loadFetchGuard(env);
 
     console.log(`[Cron] Starting update for ${allSubs.length} subscriptions`);
 
     for (const sub of allSubs) {
-        if (sub.url.startsWith('http') && sub.enabled) {
+        if (sub.url?.startsWith('http') && sub.enabled) {
+            const hash = await hashSubscriptionUrl(sub.url);
+            // 熔断中：跳过拉取，保留原有流量/节点数，快照照常用上次数据
+            if (guard.isBlocked(hash)) {
+                skippedCount++;
+                console.log(`[Cron] Skipped ${sub.name}: fetch guard blocked (${guard.failuresOf(hash)} consecutive failures)`);
+                continue;
+            }
             try {
-                // 並行請求流量和節點內容
-                const trafficRequest = fetch(new Request(sub.url, {
-                    headers: { 'User-Agent': 'clash-verge/v2.4.3' },
-                    redirect: "follow",
-                    cf: { insecureSkipVerify: true }
-                }));
-                const nodeCountRequest = fetch(new Request(sub.url, {
-                    headers: { 'User-Agent': SYSTEM_CONSTANTS.FETCHER_USER_AGENT },
-                    redirect: "follow",
-                    cf: { insecureSkipVerify: true }
-                }));
-                const [trafficResult, nodeCountResult] = await Promise.allSettled([
-                    Promise.race([trafficRequest, new Promise((_, reject) => setTimeout(() => reject(new Error('Timeout')), 8000))]),
-                    Promise.race([nodeCountRequest, new Promise((_, reject) => setTimeout(() => reject(new Error('Timeout')), 8000))])
-                ]);
-
-                let hasTrafficUpdate = false;
-                let hasNodeCountUpdate = false;
-
-                if (trafficResult.status === 'fulfilled' && trafficResult.value.ok) {
-                    const userInfoHeader = trafficResult.value.headers.get('subscription-userinfo');
-                    if (userInfoHeader) {
-                        const info = {};
-                        userInfoHeader.split(';').forEach(part => {
-                            const [key, value] = part.trim().split('=');
-                            if (key && value) info[key] = /^\d+$/.test(value) ? Number(value) : value;
-                        });
-                        sub.userInfo = info; // 更新流量資訊
-                        await checkAndNotify(sub, settings, env); // 檢查並發送通知
-                        hasTrafficUpdate = true;
-                    }
-                } else if (trafficResult.status === 'rejected') {
-                    console.error(`[Cron] Traffic request failed for ${sub.name}:`, trafficResult.reason.message);
+                // 只拉一次，同一次响应解析流量头 + 节点数，缺项才补拉一次
+                const fetched = await fetchSubscriptionInfo(sub.url);
+                if (!fetched.success) {
+                    const failures = guard.recordFailure(hash, fetched.error);
+                    failedCount++;
+                    console.error(`[Cron] Failed to update ${sub.name} (${failures} consecutive failures):`, fetched.error.message);
+                    failedSubscriptions.push({
+                        name: sub.name || '未命名',
+                        error: fetched.error.message,
+                        failures,
+                        timestamp: new Date().toISOString()
+                    });
+                    continue;
                 }
-
-                if (nodeCountResult.status === 'fulfilled' && nodeCountResult.value.ok) {
-                    const text = await nodeCountResult.value.text();
-                    let decoded = '';
-                    try {
-                        decoded = atob(text.replace(/\s/g, ''));
-                    } catch {
-                        decoded = text;
-                    }
-                    const matches = decoded.match(nodeRegex);
-                    if (matches) {
-                        sub.nodeCount = matches.length; // 更新節點數量
-                        hasNodeCountUpdate = true;
-                    }
-                } else if (nodeCountResult.status === 'rejected') {
-                    console.error(`[Cron] Node count request failed for ${sub.name}:`, nodeCountResult.reason.message);
+                guard.recordSuccess(hash);
+                if (fetched.userInfo) {
+                    sub.userInfo = fetched.userInfo;
+                    await checkAndNotify(sub, settings, env);
                 }
-
-                if (hasTrafficUpdate || hasNodeCountUpdate) {
-                    updatedCount++;
-                    changesMade = true;
-                    console.log(`[Cron] Updated ${sub.name}: traffic=${hasTrafficUpdate}, nodes=${hasNodeCountUpdate}`);
-                }
-
+                if (fetched.count > 0) sub.nodeCount = fetched.count;
+                updatedCount++;
+                changesMade = true;
+                console.log(`[Cron] Updated ${sub.name}: traffic=${Boolean(fetched.userInfo)}, nodes=${fetched.count}`);
             } catch (e) {
+                guard.recordFailure(hash, e);
                 failedCount++;
-                const errorInfo = {
+                console.error(`[Cron] Failed to update subscription ${sub.name}:`, e.message);
+                failedSubscriptions.push({
                     name: sub.name || '未命名',
-                    url: sub.url,
                     error: e.message,
                     timestamp: new Date().toISOString()
-                };
-
-                console.error(`[Cron] Failed to update subscription:`, errorInfo);
-                failedSubscriptions.push(errorInfo);
+                });
             }
         }
     }
+    // 一次完整刷新只写一次熔断状态
+    await guard.save();
 
     if (changesMade) {
         try {
@@ -442,6 +434,7 @@ export async function handleCronTrigger(env) {
             total: allSubs.length,
             updated: updatedCount,
             failed: failedCount,
+            skipped: skippedCount,
             changes: changesMade,
             failed_subscriptions: failedSubscriptions
         }
