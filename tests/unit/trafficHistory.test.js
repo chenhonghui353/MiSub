@@ -4,6 +4,7 @@ import {
   beijingParts,
   cleanupLegacyKvCache,
   recordHourlyTrafficSnapshot,
+  snapshotUsageDiff,
   trimDailyTrafficHistory,
   trimHourlyTrafficEntries,
 } from '../../functions/modules/traffic-history.js';
@@ -59,6 +60,24 @@ describe('traffic period usage', () => {
     expect(yesterday.total).toBe(1000);
     expect(today.total).toBe(200);
     expect(today.buckets[0].bytes).toBe(200);
+  });
+
+  it('excludes newly added subscription baseline from usage', () => {
+    const prev = { subs: { a: { used: 1000 } } };
+    const cur = { subs: { a: { used: 1500 }, b: { used: 999000 } } };
+    expect(snapshotUsageDiff(cur, prev)).toBe(500);
+    // 被删订阅与单个重置也不污染差值
+    expect(snapshotUsageDiff({ subs: { a: { used: 10 } } }, { subs: { a: { used: 1000 }, b: { used: 5000 } } })).toBe(0);
+    expect(snapshotUsageDiff({ subs: {} }, prev)).toBeNull();
+    expect(snapshotUsageDiff(cur, {})).toBeNull();
+
+    const entries = [
+      { ts: beijingTimestamp('2026-12-27', 10), totalUsed: 1000, subs: { a: { used: 1000 } } },
+      { ts: beijingTimestamp('2026-12-27', 11), totalUsed: 1000500, subs: { a: { used: 1500 }, b: { used: 999000 } } },
+    ];
+    const result = aggregatePeriodUsage(entries, beijingTimestamp('2026-12-27', 12));
+    const today = result.ranges.find((range) => range.key === 'today');
+    expect(today.total).toBe(500);
   });
 
   it('upserts one hourly entry per Beijing hour', async () => {

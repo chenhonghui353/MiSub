@@ -134,10 +134,31 @@ function createRange(key, label, startKey, endKey, now) {
   };
 }
 
+// 两次快照间的真实用量：只对前后都存在的订阅逐个做差。
+// 新加入订阅的存量已用只建基线、不算当天用量；被删订阅也不影响差值；
+// 单个订阅重置（负差）忽略该订阅。任一快照缺订阅明细时返回 null。
+export function snapshotUsageDiff(current, previous) {
+  const curSubs = current?.subs;
+  const prevSubs = previous?.subs;
+  if (!curSubs || !prevSubs || typeof curSubs !== 'object' || typeof prevSubs !== 'object') return null;
+  let diff = 0;
+  let common = 0;
+  for (const [id, cur] of Object.entries(curSubs)) {
+    const prev = prevSubs[id];
+    if (!prev) continue;
+    const curUsed = Number(cur?.used);
+    const prevUsed = Number(prev?.used);
+    if (!Number.isFinite(curUsed) || !Number.isFinite(prevUsed)) continue;
+    common++;
+    if (curUsed > prevUsed) diff += curUsed - prevUsed;
+  }
+  return common ? diff : null;
+}
+
 export function aggregatePeriodUsage(entries = [], now = Date.now()) {
   const normalized = (Array.isArray(entries) ? entries : [])
     .filter((entry) => Number.isFinite(Number(entry?.ts)) && Number.isFinite(Number(entry?.totalUsed)))
-    .map((entry) => ({ ts: Number(entry.ts), totalUsed: Number(entry.totalUsed) }))
+    .map((entry) => ({ ts: Number(entry.ts), totalUsed: Number(entry.totalUsed), subs: entry.subs }))
     .sort((a, b) => a.ts - b.ts);
 
   const today = beijingParts(now).date;
@@ -153,7 +174,8 @@ export function aggregatePeriodUsage(entries = [], now = Date.now()) {
     const previous = normalized[i - 1];
     const current = normalized[i];
     const intervalMs = current.ts - previous.ts;
-    const diff = current.totalUsed - previous.totalUsed;
+    const perSubDiff = snapshotUsageDiff(current, previous);
+    const diff = perSubDiff === null ? current.totalUsed - previous.totalUsed : perSubDiff;
 
     // 流量重置、套餐变更或长时间缺失时不猜测分配，避免把未知用量摊到错误时段。
     if (intervalMs <= 0 || intervalMs > MAX_ALLOCATION_INTERVAL_MS || diff < 0) continue;

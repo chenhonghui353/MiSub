@@ -12,6 +12,7 @@ import {
     KV_KEY_TRAFFIC_HISTORY,
     KV_KEY_TRAFFIC_HOURLY,
     aggregatePeriodUsage,
+    snapshotUsageDiff,
     beijingParts,
     cleanupLegacyKvCache,
     recordHourlyTrafficSnapshot,
@@ -416,7 +417,8 @@ async function handleBriefingSummary(request, env) {
     const prev = sorted[sorted.length - 2];
     const gapDays = Math.max(1, Math.round((new Date(last.date) - new Date(prev.date)) / 86400000));
     const GB = 1024 ** 3;
-    const usedGB = (last.totalUsed - prev.totalUsed) / gapDays / GB;
+    const usageDiff = snapshotUsageDiff(last, prev);
+    const usedGB = (usageDiff === null ? last.totalUsed - prev.totalUsed : usageDiff) / gapDays / GB;
     if (!(usedGB >= 0)) {
         return createJsonResponse({ success: true, text: 'MiSub 流量数据记录中，暂时算不出昨日用量。' });
     }

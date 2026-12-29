@@ -43,6 +43,21 @@ const trafficOf = (sub) => {
   };
 };
 
+// 两次快照间的真实用量：只对前后都存在的订阅逐个做差，新加入订阅的
+// 存量已用只建基线、不算当天用量；单个订阅重置（负差）忽略该订阅。
+const snapshotUsageDiff = (current, previous) => {
+  if (!current?.subs || !previous?.subs) return null;
+  let diff = 0;
+  let common = 0;
+  for (const [id, cur] of Object.entries(current.subs)) {
+    const prev = previous.subs[id];
+    if (!prev) continue;
+    common++;
+    if (cur.used > prev.used) diff += cur.used - prev.used;
+  }
+  return common ? diff : null;
+};
+
 const enabledSubs = computed(() => props.subscriptions.filter((s) => s.enabled));
 const trafficSubs = computed(() =>
   enabledSubs.value
@@ -139,12 +154,12 @@ const updatedText = computed(() => {
   return `更新于 ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 });
 
-// 流量趋势：每日用量 = 相邻两天总已用之差（重置/换套餐的负差忽略）
+// 流量趋势：每日用量 = 相邻两天各订阅已用之差（新订阅存量不计，重置负差忽略）
 const trend = computed(() => {
   const points = [...props.history].sort((a, b) => a.date.localeCompare(b.date));
   const daily = [];
   for (let i = 1; i < points.length; i++) {
-    const diff = points[i].totalUsed - points[i - 1].totalUsed;
+    const diff = snapshotUsageDiff(points[i], points[i - 1]) ?? (points[i].totalUsed - points[i - 1].totalUsed);
     const gapDays = Math.max(1, Math.round((new Date(points[i].date) - new Date(points[i - 1].date)) / 86400000));
     if (diff >= 0) daily.push({ date: points[i].date, bytes: diff / gapDays });
   }
@@ -338,7 +353,7 @@ const dailySeries = computed(() => {
   const points = [...props.history].sort((a, b) => a.date.localeCompare(b.date));
   const daily = [];
   for (let i = 1; i < points.length; i++) {
-    const diff = points[i].totalUsed - points[i - 1].totalUsed;
+    const diff = snapshotUsageDiff(points[i], points[i - 1]) ?? (points[i].totalUsed - points[i - 1].totalUsed);
     const gapDays = Math.max(1, Math.round((new Date(points[i].date) - new Date(points[i - 1].date)) / 86400000));
     if (diff >= 0) daily.push({ date: points[i].date, bytes: diff / gapDays });
   }
@@ -361,7 +376,7 @@ const comparisons = computed(() => {
   const points = [...props.history].sort((a, b) => a.date.localeCompare(b.date));
   const byDay = new Map();
   for (let i = 1; i < points.length; i++) {
-    const diff = points[i].totalUsed - points[i - 1].totalUsed;
+    const diff = snapshotUsageDiff(points[i], points[i - 1]) ?? (points[i].totalUsed - points[i - 1].totalUsed);
     if (diff < 0) continue;
     const start = new Date(points[i - 1].date);
     const end = new Date(points[i].date);
