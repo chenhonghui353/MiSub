@@ -9,6 +9,7 @@ import { useManualNodes } from '../../../composables/useManualNodes.js';
 import { useProfiles } from '../../../composables/useProfiles.js';
 import { storeToRefs } from 'pinia'; // Added
 import { fetchTrafficHistory, recordTrafficSnapshot, fetchRegionDistribution } from '../../../lib/api.js';
+import { isCloudSubscription, isLocalReportSubscription } from '../../../lib/subscription-source.js';
 
 // --- Component Imports ---
 import RightPanel from '../../profiles/RightPanel.vue';
@@ -93,6 +94,7 @@ const {
   addSubscriptionsFromBulk, handleUpdateNodeCount, batchUpdateAllSubscriptions, startAutoUpdate, stopAutoUpdate,
   reorderSubscriptions, refreshAllSilent, sortMode, setSortMode,
 } = useSubscriptions(markDirty);
+const cloudSubscriptions = computed(() => subscriptions.value.filter(isCloudSubscription));
 
 const {
   manualNodes, manualNodesCurrentPage, manualNodesTotalPages, paginatedManualNodes, searchTerm,
@@ -270,6 +272,10 @@ const handleDeduplicateNodes = () => {
 // 节点预览处理函数
 const handlePreviewSubscription = (subscriptionId) => {
   const subscription = subscriptions.value.find(s => s.id === subscriptionId);
+  if (subscription && isLocalReportSubscription(subscription)) {
+    showToast('本地上报订阅只统计流量，不在 MiSub 预览节点', 'info');
+    return;
+  }
   if (subscription) {
     previewSubscriptionId.value = subscriptionId;
     previewSubscriptionName.value = subscription.name || '未命名订阅';
@@ -379,29 +385,72 @@ const handleBulkImport = (importText) => {
   if (newNodes.length > 0) addNodesFromBulk(newNodes);
   showToast(`成功导入 ${newSubs.length} 条订阅和 ${newNodes.length} 个手动节点，请点击保存`, 'success');
 };
+const createReportKey = () => {
+  const bytes = new Uint8Array(24);
+  crypto.getRandomValues(bytes);
+  return [...bytes].map((byte) => byte.toString(16).padStart(2, '0')).join('');
+};
 const handleAddSubscription = () => {
   isNewSubscription.value = true;
-  editingSubscription.value = { name: '', url: '', enabled: true, exclude: '' }; // 新增 exclude
+  editingSubscription.value = {
+    name: '',
+    url: '',
+    enabled: true,
+    exclude: '',
+    sourceType: 'cloud',
+    localProviderName: '',
+    reportKey: createReportKey(),
+  };
   showSubModal.value = true;
 };
 const handleEditSubscription = (subId) => {
   const sub = subscriptions.value.find(s => s.id === subId);
   if (sub) {
     isNewSubscription.value = false;
-    editingSubscription.value = { ...sub };
+    editingSubscription.value = {
+      ...sub,
+      sourceType: isLocalReportSubscription(sub) ? 'local' : 'cloud',
+      localProviderName: sub.localProviderName || '',
+      reportKey: sub.reportKey || createReportKey(),
+    };
     showSubModal.value = true;
   }
 };
 const handleSaveSubscription = () => {
-  if (!editingSubscription.value || !editingSubscription.value.url) { showToast('订阅链接不能为空', 'error'); return; }
-  if (!/^https?:\/\//.test(editingSubscription.value.url)) { showToast('请输入有效的 http:// 或 https:// 订阅链接', 'error'); return; }
-  
-  if (isNewSubscription.value) {
-    addSubscription({ ...editingSubscription.value, id: crypto.randomUUID() });
+  if (!editingSubscription.value) return;
+  const draft = { ...editingSubscription.value };
+  if (draft.sourceType === 'local') {
+    if (!draft.name?.trim()) { showToast('本地上报订阅请填写名称', 'error'); return; }
+    if (!draft.localProviderName?.trim()) { showToast('请填写 mihomo provider 名称', 'error'); return; }
+    draft.reportKey = draft.reportKey || createReportKey();
+    draft.url = `local://report/${draft.reportKey}`;
+    draft.exclude = '';
   } else {
-    updateSubscription(editingSubscription.value);
+    draft.sourceType = 'cloud';
+    if (!draft.url) { showToast('订阅链接不能为空', 'error'); return; }
+    if (!/^https?:\/\//.test(draft.url)) { showToast('请输入有效的 http:// 或 https:// 订阅链接', 'error'); return; }
+    delete draft.reportKey;
+    delete draft.localProviderName;
+    delete draft.lastLocalReportAt;
+    delete draft.providerUpdatedAt;
+  }
+
+  if (isNewSubscription.value) {
+    addSubscription({ ...draft, id: crypto.randomUUID(), nodeCount: draft.nodeCount || 0 });
+  } else {
+    updateSubscription(draft);
   }
   showSubModal.value = false;
+};
+const copyReportKey = async () => {
+  const key = editingSubscription.value?.reportKey;
+  if (!key) return;
+  try {
+    await navigator.clipboard.writeText(key);
+    showToast('上报标识已复制', 'success');
+  } catch {
+    showToast('复制失败，请长按上报标识手动复制', 'warning');
+  }
 };
 const handleAddNode = () => {
   isNewNode.value = true;
@@ -598,7 +647,7 @@ const handleSaveNode = () => {
   <Modal v-model:show="showDeleteNodesModal" @confirm="handleDeleteAllNodesWithCleanup"><template #title><h3 class="text-lg font-bold text-red-500">确认清空节点</h3></template><template #body><p class="text-sm text-gray-400">您确定要删除所有**手动节点**吗？此操作将标记为待保存，不会影响订阅。</p></template></Modal>
   <Modal v-model:show="showDeleteProfilesModal" @confirm="handleDeleteAllProfiles"><template #title><h3 class="text-lg font-bold text-red-500">确认清空订阅组</h3></template><template #body><p class="text-sm text-gray-400">您确定要删除所有**订阅组**吗？此操作不可逆。</p></template></Modal>
   
-  <ProfileModal v-if="showProfileModal" v-model:show="showProfileModal" :profile="editingProfile" :is-new="isNewProfile" :all-subscriptions="subscriptions" :all-manual-nodes="manualNodes" @save="handleSaveProfile" size="2xl" />
+  <ProfileModal v-if="showProfileModal" v-model:show="showProfileModal" :profile="editingProfile" :is-new="isNewProfile" :all-subscriptions="cloudSubscriptions" :all-manual-nodes="manualNodes" @save="handleSaveProfile" size="2xl" />
   
   <Modal v-if="editingNode" v-model:show="showNodeModal" @confirm="handleSaveNode">
     <template #title><h3 class="text-lg font-bold text-gray-800 dark:text-white">{{ isNewNode ? '新增手动节点' : '编辑手动节点' }}</h3></template>
@@ -614,19 +663,44 @@ const handleSaveNode = () => {
     <template #title><h3 class="text-lg font-bold text-gray-800 dark:text-white">{{ isNewSubscription ? '新增订阅' : '编辑订阅' }}</h3></template>
     <template #body>
       <div class="space-y-4">
-        <div><label for="sub-edit-name" class="block text-sm font-medium text-gray-700 dark:text-gray-300">订阅名称</label><input type="text" id="sub-edit-name" v-model="editingSubscription.name" placeholder="（可选）不填将自动获取" class="mt-1 block w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md shadow-xs focus:outline-hidden focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm dark:text-white"></div>
-        <div><label for="sub-edit-url" class="block text-sm font-medium text-gray-700 dark:text-gray-300">订阅链接</label><input type="text" id="sub-edit-url" v-model="editingSubscription.url" placeholder="https://..." class="mt-1 block w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md shadow-xs focus:outline-hidden focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm font-mono dark:text-white"></div>
         <div>
-          <label for="sub-edit-exclude" class="block text-sm font-medium text-gray-700 dark:text-gray-300">包含/排除节点</label>
-          <textarea 
-            id="sub-edit-exclude" 
-            v-model="editingSubscription.exclude"
-            placeholder="[排除模式 (默认)]&#10;proto:vless,trojan&#10;(过期|官网)&#10;---&#10;[包含模式 (只保留匹配项)]&#10;keep:(香港|HK)&#10;keep:proto:ss"
-            rows="5" 
-            class="mt-1 block w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md shadow-xs focus:outline-hidden focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm font-mono dark:text-white">
-          </textarea>
-          <p class="text-xs text-gray-400 mt-1">每行一条规则。使用 `keep:` 切换为白名单模式。</p>
+          <label for="sub-edit-source" class="block text-sm font-medium text-gray-700 dark:text-gray-300">更新方式</label>
+          <select id="sub-edit-source" v-model="editingSubscription.sourceType" class="mt-1 block w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md shadow-xs focus:outline-hidden focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm dark:text-white">
+            <option value="cloud">云端拉取（MiSub 直接更新）</option>
+            <option value="local">本地代理上报（软路由更新后上报）</option>
+          </select>
+          <p class="text-xs text-gray-400 mt-1">本地上报适合只能通过本地代理或直连更新、Cloudflare 拉取会被拒绝的订阅。MiSub 不保存这类订阅链接。</p>
         </div>
+        <div><label for="sub-edit-name" class="block text-sm font-medium text-gray-700 dark:text-gray-300">订阅名称</label><input type="text" id="sub-edit-name" v-model="editingSubscription.name" :placeholder="editingSubscription.sourceType === 'local' ? '例如：宁宁' : '（可选）不填将自动获取'" class="mt-1 block w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md shadow-xs focus:outline-hidden focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm dark:text-white"></div>
+        <template v-if="editingSubscription.sourceType === 'local'">
+          <div>
+            <label for="sub-edit-provider" class="block text-sm font-medium text-gray-700 dark:text-gray-300">mihomo provider 名称</label>
+            <input type="text" id="sub-edit-provider" v-model="editingSubscription.localProviderName" placeholder="例如：Sub-store-7" class="mt-1 block w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md shadow-xs focus:outline-hidden focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm font-mono dark:text-white">
+            <p class="text-xs text-gray-400 mt-1">填写软路由 mihomo 配置里 proxy-providers 下的名称，插件按这个名称读取流量。</p>
+          </div>
+          <div>
+            <label for="sub-edit-report-key" class="block text-sm font-medium text-gray-700 dark:text-gray-300">上报标识</label>
+            <div class="mt-1 flex gap-2">
+              <input type="text" id="sub-edit-report-key" v-model="editingSubscription.reportKey" readonly class="min-w-0 flex-1 px-3 py-2 bg-gray-50 dark:bg-gray-900 border border-gray-300 dark:border-gray-600 rounded-md shadow-xs sm:text-sm font-mono dark:text-white">
+              <button type="button" @click="copyReportKey" class="shrink-0 rounded-md bg-teal-600 px-3 py-2 text-sm font-medium text-white hover:bg-teal-700">复制</button>
+            </div>
+            <p class="text-xs text-gray-400 mt-1">把这个标识填到软路由上报插件对应 provider 旁边。保存 MiSub 后，插件上报的流量才会落到这张卡片。</p>
+          </div>
+        </template>
+        <template v-else>
+          <div><label for="sub-edit-url" class="block text-sm font-medium text-gray-700 dark:text-gray-300">订阅链接</label><input type="text" id="sub-edit-url" v-model="editingSubscription.url" placeholder="https://..." class="mt-1 block w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md shadow-xs focus:outline-hidden focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm font-mono dark:text-white"></div>
+          <div>
+            <label for="sub-edit-exclude" class="block text-sm font-medium text-gray-700 dark:text-gray-300">包含/排除节点</label>
+            <textarea
+              id="sub-edit-exclude"
+              v-model="editingSubscription.exclude"
+              placeholder="[排除模式 (默认)]&#10;proto:vless,trojan&#10;(过期|官网)&#10;---&#10;[包含模式 (只保留匹配项)]&#10;keep:(香港|HK)&#10;keep:proto:ss"
+              rows="5"
+              class="mt-1 block w-full px-3 py-2 bg-white dark:bg-gray-800 border border-gray-300 dark:border-gray-600 rounded-md shadow-xs focus:outline-hidden focus:ring-indigo-500 focus:border-indigo-500 sm:text-sm font-mono dark:text-white">
+            </textarea>
+            <p class="text-xs text-gray-400 mt-1">每行一条规则。使用 `keep:` 切换为白名单模式。</p>
+          </div>
+        </template>
       </div>
     </template>
   </Modal>

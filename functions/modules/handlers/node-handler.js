@@ -15,6 +15,7 @@ import {
     fetchSubscriptionInfo,
     blockedResultFields,
 } from '../fetch-guard.js';
+import { isCloudSubscription, isLocalReportSubscription } from '../subscription-source.js';
 
 /**
  * 获取订阅节点数量和用户信息
@@ -29,6 +30,19 @@ export async function handleNodeCountRequest(request, env) {
         const { url: subUrl, force = false } = await request.json();
         if (!subUrl || typeof subUrl !== 'string' || !/^https?:\/\//.test(subUrl)) {
             return createErrorResponse('Invalid or missing url', 'NodeHandler', 400);
+        }
+
+        const storageAdapter = StorageFactory.createAdapter(env, await StorageFactory.getStorageType(env));
+        const existingSubs = await storageAdapter.get('misub_subscriptions_v1') || [];
+        if (existingSubs.some((sub) => isLocalReportSubscription(sub) && sub.url === subUrl)) {
+            return createJsonResponse({
+                count: 0,
+                userInfo: null,
+                skipped: true,
+                localReport: true,
+                error: '本地上报订阅不会由 Cloudflare 拉取',
+                errorType: 'local_report',
+            });
         }
 
         const guard = await loadFetchGuard(env);
@@ -61,7 +75,6 @@ export async function handleNodeCountRequest(request, env) {
         await guard.save();
 
         // 只更新本次确实拿到的字段，缺项保留原有 nodeCount/userInfo 不清零
-        const storageAdapter = StorageFactory.createAdapter(env, await StorageFactory.getStorageType(env));
         const originalSubs = await storageAdapter.get('misub_subscriptions_v1') || [];
         const allSubs = JSON.parse(JSON.stringify(originalSubs));
         const subToUpdate = allSubs.find(s => s.url === subUrl);
@@ -101,7 +114,7 @@ export async function handleBatchUpdateNodesRequest(request, env) {
         const allSubscriptions = await storageAdapter.get('misub_subscriptions_v1') || [];
 
         const targetSubscriptions = allSubscriptions.filter(sub =>
-            subscriptionIds.includes(sub.id) && sub.enabled && sub.url && sub.url.startsWith('http')
+            subscriptionIds.includes(sub.id) && sub.enabled && isCloudSubscription(sub)
         );
 
         if (targetSubscriptions.length === 0) {

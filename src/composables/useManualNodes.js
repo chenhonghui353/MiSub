@@ -4,6 +4,7 @@ import { storeToRefs } from 'pinia';
 import { useDataStore } from '../stores/useDataStore';
 import { useToastStore } from '../stores/toast';
 import { extractNodeName } from '../lib/utils.js';
+import { isManualNodeItem, isSubscriptionItem } from '../lib/subscription-source.js';
 
 export function useManualNodes(markDirty) {
   const { showToast } = useToastStore();
@@ -13,7 +14,7 @@ export function useManualNodes(markDirty) {
   // Manual Nodes are items in subscriptions that are NOT http/https
   // We filter from the shared store state
   const manualNodes = computed(() => {
-    return (allSubscriptions.value || []).filter(item => !item.url || !/^https?:\/\//.test(item.url));
+    return (allSubscriptions.value || []).filter(isManualNodeItem);
   });
 
   const manualNodesCurrentPage = ref(1);
@@ -219,7 +220,7 @@ export function useManualNodes(markDirty) {
     // Then Combine: [Subscriptions..., SortedManualNodes...]
     // This effectively moves all manual nodes to the bottom. This is acceptable/expected behavior.
 
-    const subs = allSubscriptions.value.filter(s => s.url && /^https?:\/\//.test(s.url));
+    const subs = allSubscriptions.value.filter(isSubscriptionItem);
     const nodes = [...manualNodes.value]; // Copy manual nodes
 
     const regionKeywords = { HK: [/香港/, /HK/, /Hong Kong/i], TW: [/台湾/, /TW/, /Taiwan/i], SG: [/新加坡/, /SG/, /狮城/, /Singapore/i], JP: [/日本/, /JP/, /Japan/i], US: [/美国/, /US/, /United States/i], KR: [/韩国/, /KR/, /Korea/i], GB: [/英国/, /GB/, /UK/, /United Kingdom/i], DE: [/德国/, /DE/, /Germany/i], FR: [/法国/, /FR/, /France/i], CA: [/加拿大/, /CA/, /Canada/i], AU: [/澳大利亚/, /AU/, /Australia/i], };
@@ -253,7 +254,7 @@ export function useManualNodes(markDirty) {
 
   function reorderManualNodes(newOrder) {
     // 1. Get all Subscriptions (to preserve them)
-    const currentSubscriptions = (allSubscriptions.value || []).filter(item => item.url && /^https?:\/\//.test(item.url));
+    const currentSubscriptions = (allSubscriptions.value || []).filter(isSubscriptionItem);
 
     // 2. Combine Existing Subscriptions + New Ordered Manual Nodes
     // Logic: Keep Subscriptions at top, Manual Nodes at bottom

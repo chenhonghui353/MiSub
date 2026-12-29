@@ -40,6 +40,8 @@ import {
     hashSubscriptionUrl,
     parseUserInfoHeader,
 } from './fetch-guard.js';
+import { handleLocalReportRequest } from './local-report.js';
+import { isCloudSubscription, isLocalReportSubscription } from './subscription-source.js';
 
 // 常量定义
 const OLD_KV_KEY = 'misub_data_v1';
@@ -126,6 +128,11 @@ export async function handleApiRequest(request, env) {
     // 晨间简报只读流量摘要（专用令牌保护，不走登录态）
     if (path === '/briefing_summary') {
         return await handleBriefingSummary(request, env);
+    }
+
+    // 软路由本地代理上报（专用令牌保护，不走登录态）
+    if (path === '/local_report') {
+        return await handleLocalReportRequest(request, env);
     }
 
     if (!await authMiddleware(request, env)) {
@@ -533,7 +540,12 @@ async function handleRegionDistribution(request, env) {
     const guard = await loadFetchGuard(env);
     const skipped = [];
     await Promise.all(allSubs.filter((sub) => sub.enabled).map(async (sub) => {
-        if (!sub.url?.startsWith('http')) {
+        if (isLocalReportSubscription(sub)) {
+            // 本地订阅只上报流量数字，Cloudflare 不拉节点，也不统计地区
+            if (sub.id) bySubscription[sub.id] = { regions: [], totalNodes: sub.nodeCount || 0, localReport: true };
+            return;
+        }
+        if (!isCloudSubscription(sub)) {
             if (sub.name) addNames([sub.name]); // 手动节点
             return;
         }

@@ -5,6 +5,12 @@ import { useDataStore } from '../stores/useDataStore';
 import { useToastStore } from '../stores/toast.js';
 import { fetchNodeCount, batchUpdateNodes } from '../lib/api.js';
 import { handleError } from '../utils/errorHandler.js';
+import {
+  isCloudSubscription,
+  isLocalReportSubscription,
+  isManualNodeItem,
+  isSubscriptionItem,
+} from '../lib/subscription-source.js';
 
 export function useSubscriptions(markDirty) {
   const { showToast } = useToastStore();
@@ -12,9 +18,9 @@ export function useSubscriptions(markDirty) {
   // Rename the store ref to avoid confusion, as it contains ALL items
   const { subscriptions: allSubscriptions } = storeToRefs(dataStore);
 
-  // Filtered computed property: Only http/https links are "Subscriptions"
+  // 云端订阅与本地上报订阅都属于机场订阅；手动节点单独分类
   const subscriptions = computed(() => {
-    return (allSubscriptions.value || []).filter(sub => sub.url && /^https?:\/\//.test(sub.url));
+    return (allSubscriptions.value || []).filter(isSubscriptionItem);
   });
 
   const subsCurrentPage = ref(1);
@@ -91,8 +97,16 @@ export function useSubscriptions(markDirty) {
     // Find in the filtered list
     const subToUpdate = subscriptions.value.find(s => s.id === subId);
     if (!subToUpdate) return;
-    // Double check URL just in case
-    if (!subToUpdate.url.startsWith('http')) return;
+    if (isLocalReportSubscription(subToUpdate)) {
+      if (!isInitialLoad) {
+        const last = subToUpdate.lastLocalReportAt
+          ? new Date(subToUpdate.lastLocalReportAt).toLocaleString('zh-CN', { hour12: false })
+          : '尚未上报';
+        showToast(`${subToUpdate.name || '订阅'} 由软路由本地上报，上次：${last}`, 'info');
+      }
+      return;
+    }
+    if (!isCloudSubscription(subToUpdate)) return;
 
     if (!isInitialLoad) {
       subToUpdate.isUpdating = true;
@@ -188,7 +202,11 @@ export function useSubscriptions(markDirty) {
   function addSubscription(sub) {
     dataStore.addSubscription(sub);
     subsCurrentPage.value = 1;
-    handleUpdateNodeCount(sub.id);
+    if (isLocalReportSubscription(sub)) {
+      showToast('本地上报订阅已添加，保存后等待软路由首次上报', 'success');
+    } else {
+      handleUpdateNodeCount(sub.id);
+    }
     markDirty();
   }
 
@@ -197,9 +215,10 @@ export function useSubscriptions(markDirty) {
     const originalSub = subscriptions.value.find(s => s.id === updatedSub.id);
     if (originalSub) {
       const urlChanged = originalSub.url !== updatedSub.url;
+      const sourceChanged = isLocalReportSubscription(originalSub) !== isLocalReportSubscription(updatedSub);
       dataStore.updateSubscription(updatedSub.id, updatedSub);
 
-      if (urlChanged) {
+      if ((urlChanged || sourceChanged) && isCloudSubscription(updatedSub)) {
         // Re-fetch from filtered list to get the reactive object
         const sub = subscriptions.value.find(s => s.id === updatedSub.id);
         if (sub) {
@@ -236,7 +255,7 @@ export function useSubscriptions(markDirty) {
     }
     markDirty();
 
-    const subsToUpdate = subs.filter(sub => sub.url && sub.url.startsWith('http'));
+    const subsToUpdate = subs.filter(isCloudSubscription);
 
     if (subsToUpdate.length > 0) {
       showToast(`正在批量更新 ${subsToUpdate.length} 个订阅...`, 'success');
@@ -294,16 +313,19 @@ export function useSubscriptions(markDirty) {
 
   async function batchUpdateAllSubscriptions() {
     const subsToUpdate = subscriptions.value.filter(sub =>
-      sub.enabled && sub.url && sub.url.startsWith('http') && !sub.isUpdating
+      sub.enabled && isCloudSubscription(sub) && !sub.isUpdating
     );
 
+    const localCount = subscriptions.value.filter(
+      (sub) => sub.enabled && isLocalReportSubscription(sub),
+    ).length;
     if (subsToUpdate.length === 0) {
-      showToast('没有可刷新的订阅', 'info');
+      showToast(localCount ? `没有云端订阅可刷新，${localCount} 个本地订阅等待软路由上报` : '没有可刷新的订阅', 'info');
       return;
     }
 
     subsToUpdate.forEach(sub => { sub.isUpdating = true; });
-    showToast(`正在刷新 ${subsToUpdate.length} 个订阅...`, 'info');
+    showToast(`正在刷新 ${subsToUpdate.length} 个云端订阅${localCount ? `，本地上报 ${localCount} 个不拉取` : ''}...`, 'info');
 
     try {
       const result = await batchUpdateNodes(subsToUpdate.map(sub => sub.id));
@@ -357,7 +379,7 @@ export function useSubscriptions(markDirty) {
   async function autoUpdateAllSubscriptions() {
     try {
       const subsToUpdate = subscriptions.value.filter(sub =>
-        sub.enabled && sub.url && sub.url.startsWith('http') && !sub.isUpdating
+        sub.enabled && isCloudSubscription(sub) && !sub.isUpdating
       );
       for (const sub of subsToUpdate) {
         await handleUpdateNodeCount(sub.id, true);
@@ -385,7 +407,7 @@ export function useSubscriptions(markDirty) {
     // 1. Get all Manual Nodes (to preserve them)
     // We can't rely just on manualNodes computed because it might be filtered or not imported here.
     // Instead, filter from source of truth: allSubscriptions
-    const currentManualNodes = (allSubscriptions.value || []).filter(item => !item.url || !/^https?:\/\//.test(item.url));
+    const currentManualNodes = (allSubscriptions.value || []).filter(isManualNodeItem);
 
     // 2. Combine New Ordered Subscriptions + Existing Manual Nodes
     // Logic: Keep Subscriptions at top, Manual Nodes at bottom

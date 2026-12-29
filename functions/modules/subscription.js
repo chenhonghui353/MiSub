@@ -8,6 +8,7 @@ import { addFlagEmoji, fixNodeUrlEncoding } from '../utils/node-utils.js';
 import { extractValidNodes } from './utils/node-parser.js';
 import { sendEnhancedTgNotification } from './notifications.js';
 import { applyNodeTransformPipeline } from '../utils/node-transformer.js';
+import { isCloudSubscription, isManualNodeItem } from './subscription-source.js';
 
 
 
@@ -25,7 +26,7 @@ export async function generateCombinedNodeList(context, config, userAgent, misub
         true;
 
     // --- 处理手动节点 ---
-    const processedManualNodes = misubs.filter(sub => !sub.url.toLowerCase().startsWith('http')).map(node => {
+    const processedManualNodes = misubs.filter(isManualNodeItem).map(node => {
         if (node.isExpiredNode) {
             return node.url;
         } else {
@@ -40,7 +41,7 @@ export async function generateCombinedNodeList(context, config, userAgent, misub
     }).join('\n');
 
     // --- 处理订阅节点 ---
-    const httpSubs = misubs.filter(sub => sub.url.toLowerCase().startsWith('http'));
+    const httpSubs = misubs.filter(isCloudSubscription);
     const subPromises = httpSubs.map(async (sub) => {
         try {
             const processedUserAgent = getProcessedUserAgent(userAgent, sub.url);

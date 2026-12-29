@@ -1,5 +1,6 @@
 <script setup>
 import { computed, ref } from 'vue';
+import { isLocalReportSubscription } from '../../lib/subscription-source.js';
 
 const props = defineProps({
   misub: {
@@ -14,6 +15,16 @@ const props = defineProps({
 const emit = defineEmits(['delete', 'change', 'update', 'edit', 'preview']);
 
 const showDetail = ref(false);
+const isLocalReport = computed(() => isLocalReportSubscription(props.misub));
+const localReportStatus = computed(() => {
+  if (!isLocalReport.value) return '';
+  if (!props.misub.lastLocalReportAt) return '等待软路由首次上报';
+  const ageMs = Date.now() - props.misub.lastLocalReportAt;
+  if (ageMs < 2 * 60 * 1000) return '刚刚上报';
+  if (ageMs < 60 * 60 * 1000) return `${Math.max(1, Math.round(ageMs / 60000))} 分钟前上报`;
+  if (ageMs < 24 * 60 * 60 * 1000) return `${Math.round(ageMs / 3600000)} 小时前上报`;
+  return `${Math.round(ageMs / 86400000)} 天前上报`;
+});
 
 const formatBytes = (bytes, decimals = 3) => {
   if (!+bytes || bytes <= 0) return '0 B';
@@ -169,14 +180,19 @@ const regionRows = computed(() => {
   >
     <!-- 名称 + 使用率 -->
     <div class="flex items-start justify-between gap-3">
-      <p class="truncate text-[15px] font-semibold text-gray-800 dark:text-gray-100 sm:text-base" :title="misub.name || '未命名订阅'">
-        {{ misub.name || '未命名订阅' }}
-      </p>
+      <div class="min-w-0">
+        <p class="truncate text-[15px] font-semibold text-gray-800 dark:text-gray-100 sm:text-base" :title="misub.name || '未命名订阅'">
+          {{ misub.name || '未命名订阅' }}
+        </p>
+        <p v-if="isLocalReport" class="mt-0.5 truncate text-[11px] font-medium text-teal-700 dark:text-teal-300">
+          本地上报 · {{ localReportStatus }}
+        </p>
+      </div>
       <div class="flex shrink-0 items-center gap-1">
         <span v-if="trafficInfo" class="mr-1 rounded-full px-2 py-0.5 text-[13px] font-semibold tabular-nums" :class="trafficInfo.percentage >= 95 ? 'bg-red-50 text-red-600 dark:bg-red-500/10 dark:text-red-400' : trafficInfo.percentage >= 80 ? 'bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-400' : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300'">
           {{ trafficInfo.percentage.toFixed(2) }}%
         </span>
-        <button @click="emit('preview')" class="rounded-full p-1.5 text-gray-300 transition-colors hover:text-teal-600 dark:text-gray-600 dark:hover:text-teal-400" title="预览节点">
+        <button v-if="!isLocalReport" @click="emit('preview')" class="rounded-full p-1.5 text-gray-300 transition-colors hover:text-teal-600 dark:text-gray-600 dark:hover:text-teal-400" title="预览节点">
           <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
             <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
             <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
@@ -212,7 +228,7 @@ const regionRows = computed(() => {
     </div>
     <div v-else class="mt-2 grow">
       <p class="font-semibold tracking-tight text-gray-300 dark:text-gray-600" :class="compact ? 'text-2xl' : 'text-3xl'">—</p>
-      <p class="text-sm text-gray-400" :class="compact ? 'mt-2' : 'mt-3'">暂无流量信息，点刷新获取</p>
+      <p class="text-sm text-gray-400" :class="compact ? 'mt-2' : 'mt-3'">{{ isLocalReport ? '等待软路由首次上报流量' : '暂无流量信息，点刷新获取' }}</p>
     </div>
 
     <!-- 近 7 天迷你趋势 + 详情开关 -->
@@ -281,6 +297,7 @@ const regionRows = computed(() => {
             <span class="w-16 shrink-0 text-right tabular-nums text-gray-600 dark:text-gray-300">{{ row.count }} · {{ row.percent }}%</span>
           </div>
         </div>
+        <p v-else-if="isLocalReport" class="text-xs text-gray-400">本地上报只统计流量和节点数，不统计地区分布。</p>
         <p v-else-if="regionInfo?.failed" class="text-xs text-amber-600 dark:text-amber-400">这次地区统计拉取失败，稍后刷新页面会重试。</p>
         <p v-else-if="!misub.enabled" class="text-xs text-gray-400">订阅已停用，启用后会统计地区分布。</p>
         <p v-else class="text-xs text-gray-400">地区统计中…</p>
@@ -300,7 +317,7 @@ const regionRows = computed(() => {
         <span class="text-sm font-medium tabular-nums" :class="misub.isUpdating ? 'animate-pulse text-amber-500' : 'text-gray-600 dark:text-gray-300'">
           {{ misub.isUpdating ? '更新中…' : `${misub.nodeCount ?? 0} 节点` }}
         </span>
-        <button @click="emit('update')" :disabled="misub.isUpdating" class="rounded-full p-1.5 text-gray-300 transition-colors hover:text-teal-600 disabled:cursor-not-allowed disabled:opacity-50 dark:text-gray-600 dark:hover:text-teal-400" title="更新节点数和流量">
+        <button @click="emit('update')" :disabled="misub.isUpdating" class="rounded-full p-1.5 text-gray-300 transition-colors hover:text-teal-600 disabled:cursor-not-allowed disabled:opacity-50 dark:text-gray-600 dark:hover:text-teal-400" :title="isLocalReport ? '查看本地上报状态' : '更新节点数和流量'">
           <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" :class="{ 'animate-spin': misub.isUpdating }" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M4 2a1 1 0 011 1v2.101a7.002 7.002 0 0111.601 2.566 1 1 0 11-1.885.666A5.002 5.002 0 005.999 7H9a1 1 0 010 2H4a1 1 0 01-1-1V3a1 1 0 011-1zm.008 9.057a1 1 0 011.276.61A5.002 5.002 0 0014.001 13H11a1 1 0 110-2h5a1 1 0 011 1v5a1 1 0 11-2 0v-2.101a7.002 7.002 0 01-11.601-2.566 1 1 0 01.61-1.276z" clip-rule="evenodd" /></svg>
         </button>
       </div>

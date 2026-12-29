@@ -9,6 +9,7 @@ import { authMiddleware, handleLogin, handleLogout, createUnauthorizedResponse }
 import { sendTgNotification, checkAndNotify } from './notifications.js';
 
 import { KV_KEY_SUBS, KV_KEY_PROFILES, KV_KEY_SETTINGS, DEFAULT_SETTINGS as defaultSettings } from './config.js';
+import { isCloudSubscription } from './subscription-source.js';
 
 /**
  * 获取存储适配器实例
@@ -133,7 +134,7 @@ export async function handleMisubsSave(request, env) {
         if (finalMisubs && finalMisubs.length > 0) {
             try {
                 const notificationPromises = finalMisubs
-                    .filter(sub => sub && sub.url && sub.url.startsWith('http'))
+                    .filter(sub => isCloudSubscription(sub))
                     .map(sub => checkAndNotify(sub, settings, env).catch(notifyError => {
                         // 通知失败不影响保存流程
                     }));

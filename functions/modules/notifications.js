@@ -19,6 +19,7 @@ import {
     parseUserInfoHeader,
     PRIMARY_USER_AGENT,
 } from './fetch-guard.js';
+import { isCloudSubscription, isSubscriptionItem } from './subscription-source.js';
 
 /**
  * 发送Telegram基础通知
@@ -191,7 +192,7 @@ async function handleHourlyCronTrigger(env) {
     const storageAdapter = StorageFactory.createAdapter(env, await StorageFactory.getStorageType(env));
     const originalSubs = await storageAdapter.get(KV_KEY_SUBS) || [];
     const allSubs = JSON.parse(JSON.stringify(originalSubs));
-    const candidates = allSubs.filter((sub) => sub.enabled && sub.url?.startsWith('http'));
+    const candidates = allSubs.filter((sub) => sub.enabled && isCloudSubscription(sub));
 
     const guard = await loadFetchGuard(env);
     const results = await Promise.all(candidates.map(async (sub) => {
@@ -246,9 +247,9 @@ async function handleHourlyCronTrigger(env) {
     let totalUsed = 0;
     let total = 0;
     const subs = {};
-    for (const sub of candidates) {
+    for (const sub of allSubs) {
         const info = sub.userInfo;
-        if (!info || !(info.total > 0) || info.total >= REASONABLE_LIMIT) continue;
+        if (!sub.enabled || !isSubscriptionItem(sub) || !info || !(info.total > 0) || info.total >= REASONABLE_LIMIT) continue;
         const used = (info.upload || 0) + (info.download || 0);
         totalUsed += used;
         total += info.total;
@@ -315,7 +316,7 @@ export async function handleCronTrigger(env) {
     console.log(`[Cron] Starting update for ${allSubs.length} subscriptions`);
 
     for (const sub of allSubs) {
-        if (sub.url?.startsWith('http') && sub.enabled) {
+        if (isCloudSubscription(sub) && sub.enabled) {
             const hash = await hashSubscriptionUrl(sub.url);
             // 熔断中：跳过拉取，保留原有流量/节点数，快照照常用上次数据
             if (guard.isBlocked(hash)) {
@@ -393,7 +394,7 @@ export async function handleCronTrigger(env) {
             const subs = {};
             for (const sub of allSubs) {
                 const info = sub.userInfo;
-                if (sub.enabled && sub.url?.startsWith('http') && info && info.total > 0 && info.total < REASONABLE_LIMIT) {
+                if (sub.enabled && isSubscriptionItem(sub) && info && info.total > 0 && info.total < REASONABLE_LIMIT) {
                     const used = (info.upload || 0) + (info.download || 0);
                     totalUsed += used;
                     total += info.total;

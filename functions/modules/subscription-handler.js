@@ -8,6 +8,7 @@ import { migrateConfigSettings, formatBytes, getCallbackToken } from './utils.js
 import { generateCombinedNodeList } from './subscription.js';
 import { sendEnhancedTgNotification } from './notifications.js';
 import { KV_KEY_SUBS, KV_KEY_PROFILES, KV_KEY_SETTINGS, DEFAULT_SETTINGS as defaultSettings } from './config.js';
+import { isCloudSubscription, isLocalReportSubscription, isManualNodeItem, isSubscriptionItem } from './subscription-source.js';
 
 /**
  * 处理MiSub订阅请求
@@ -76,10 +77,10 @@ export async function handleMisubRequest(context) {
                 const profileSubIds = new Set(profile.subscriptions);
                 const profileNodeIds = new Set(profile.manualNodes);
                 targetMisubs = allMisubs.filter(item => {
-                    const isSubscription = item.url.startsWith('http');
-                    const isManualNode = !isSubscription;
+                    const isSubscription = isCloudSubscription(item);
+                    const isManualNode = isManualNodeItem(item);
 
-                    // Check if the item belongs to the current profile and is enabled
+                    // 本地上报订阅只有流量数字，不参与节点生成
                     const belongsToProfile = (isSubscription && profileSubIds.has(item.id)) || (isManualNode && profileNodeIds.has(item.id));
                     if (!item.enabled || !belongsToProfile) {
                         return false;
@@ -97,7 +98,7 @@ export async function handleMisubRequest(context) {
         if (!token || token !== config.mytoken) {
             return new Response('Invalid Token', { status: 403 });
         }
-        targetMisubs = allMisubs.filter(s => s.enabled);
+        targetMisubs = allMisubs.filter(s => s.enabled && !isLocalReportSubscription(s));
         // [修正] 使用 config 變量
         effectiveSubConverter = config.subConverter;
         effectiveSubConfig = config.subConfig;
@@ -179,7 +180,11 @@ export async function handleMisubRequest(context) {
         prependedContentForSubconverter = ''; // Expired node is now in targetMisubs
     } else {
         // Otherwise, add traffic remaining info if applicable
-        const totalRemainingBytes = targetMisubs.reduce((acc, sub) => {
+        // 默认订阅的剩余流量包含本地上报订阅；订阅组只算组内云端订阅
+        const trafficMisubs = profileIdentifier
+            ? targetMisubs
+            : allMisubs.filter((sub) => sub.enabled && isSubscriptionItem(sub));
+        const totalRemainingBytes = trafficMisubs.reduce((acc, sub) => {
             if (sub.enabled && sub.userInfo && sub.userInfo.total > 0) {
                 const used = (sub.userInfo.upload || 0) + (sub.userInfo.download || 0);
                 const remaining = sub.userInfo.total - used;

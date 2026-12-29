@@ -7,6 +7,7 @@ import { StorageFactory } from '../../storage-adapter.js';
 import { createJsonResponse, createErrorResponse } from '../utils.js';
 import { extractNodeRegion, parseNodeInfo } from '../utils/geo-utils.js';
 import { parseNodeList, calculateProtocolStats, calculateRegionStats } from '../utils/node-parser.js';
+import { isCloudSubscription, isLocalReportSubscription, isManualNodeItem } from '../subscription-source.js';
 
 /**
  * 常量定义
@@ -41,8 +42,8 @@ async function handleProfileMode(request, env, profileId, userAgent) {
 
     // 过滤属于当前订阅组且已启用的项目
     const targetMisubs = allSubscriptions.filter(item => {
-        const isSubscription = item.url && item.url.startsWith('http');
-        const isManualNode = !isSubscription;
+        const isSubscription = isCloudSubscription(item);
+        const isManualNode = isManualNodeItem(item);
 
         const belongsToProfile = (isSubscription && profileSubIds.has(item.id)) ||
             (isManualNode && profileNodeIds.has(item.id));
@@ -50,9 +51,9 @@ async function handleProfileMode(request, env, profileId, userAgent) {
         return item.enabled && belongsToProfile;
     });
 
-    // 分离HTTP订阅和手工节点
-    const targetSubscriptions = targetMisubs.filter(item => item.url.startsWith('http'));
-    const targetManualNodes = targetMisubs.filter(item => !item.url.startsWith('http'));
+    // 分离HTTP订阅和手工节点；本地上报订阅不参与节点预览
+    const targetSubscriptions = targetMisubs.filter(isCloudSubscription);
+    const targetManualNodes = targetMisubs.filter(isManualNodeItem);
 
     // 处理手工节点（直接解析节点URL）
     const manualNodeResults = targetManualNodes.map(node => {
@@ -121,8 +122,24 @@ async function handleSingleSubscriptionMode(request, env, subscriptionId, userAg
         return createJsonResponse({ error: '订阅不存在或已禁用' }, 404);
     }
 
+    if (isLocalReportSubscription(subscription)) {
+        return {
+            success: true,
+            subscriptions: [{
+                subscriptionName: subscription.name || '本地上报订阅',
+                success: true,
+                nodes: [],
+                error: null,
+                localReport: true,
+            }],
+            nodes: [],
+            totalCount: 0,
+            stats: { protocols: {}, regions: {} },
+        };
+    }
+
     // 检查是否为手工节点
-    if (!subscription.url.startsWith('http')) {
+    if (!isCloudSubscription(subscription)) {
         // 手工节点：直接解析节点URL
         const nodeInfo = parseNodeInfo(subscription.url);
         const manualNodeResult = {
