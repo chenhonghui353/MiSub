@@ -133,6 +133,61 @@ describe('traffic period usage', () => {
     expect(trimHourlyTrafficEntries(entries, now).map((entry) => entry.totalUsed)).toEqual([2, 3]);
   });
 
+  it('allocates hourly buckets for today and yesterday across midnight', () => {
+    const entries = [
+      { ts: beijingTimestamp('2026-12-26', 22, 10), totalUsed: 0 },
+      { ts: beijingTimestamp('2026-12-26', 23, 10), totalUsed: 600 },
+      // 跨午夜：23:10–00:10 的 1200 按时长拆到昨日 23 时 1000、今日 0 时 200
+      { ts: beijingTimestamp('2026-12-27', 0, 10), totalUsed: 1800 },
+      { ts: beijingTimestamp('2026-12-27', 1, 10), totalUsed: 2400 },
+      { ts: beijingTimestamp('2026-12-27', 2, 10), totalUsed: 2400 },
+    ];
+
+    const result = aggregatePeriodUsage(entries, beijingTimestamp('2026-12-27', 3));
+    const { today, yesterday } = result.hourly;
+
+    expect(today.date).toBe('2026-12-27');
+    expect(yesterday.date).toBe('2026-12-26');
+    expect(today.hours).toHaveLength(24);
+    expect(yesterday.hours[22].bytes).toBe(500);
+    expect(yesterday.hours[23].bytes).toBe(1100);
+    expect(today.hours[0].bytes).toBe(700); // 跨午夜段 200 + 00:10–01:00 的 500
+    expect(today.hours[1].bytes).toBe(100);
+    expect(today.hours[2].bytes).toBe(0);
+    expect(today.hours[2].hasData).toBe(true);
+    expect(today.hours[5].hasData).toBe(false);
+    expect(today.total).toBe(800);
+    expect(yesterday.total).toBe(1600);
+    expect(today.peakHour).toBe(0);
+    expect(yesterday.peakHour).toBe(23);
+    // 与时段统计口径一致：今日总量相同
+    const todayRange = result.ranges.find((range) => range.key === 'today');
+    expect(todayRange.total).toBe(today.total);
+  });
+
+  it('skips hourly allocation for gaps over 4h and resets', () => {
+    const entries = [
+      { ts: beijingTimestamp('2026-12-27', 1, 10), totalUsed: 1000 },
+      // 间隔 6 小时 > 4 小时：不猜测分配
+      { ts: beijingTimestamp('2026-12-27', 7, 10), totalUsed: 7000 },
+      { ts: beijingTimestamp('2026-12-27', 8, 10), totalUsed: 7600 },
+      // 重置：负差整段跳过
+      { ts: beijingTimestamp('2026-12-27', 9, 10), totalUsed: 100 },
+      { ts: beijingTimestamp('2026-12-27', 10, 10), totalUsed: 400 },
+    ];
+
+    const result = aggregatePeriodUsage(entries, beijingTimestamp('2026-12-27', 11));
+    const { today } = result.hourly;
+
+    expect(today.hours[3].hasData).toBe(false);
+    expect(today.hours[7].bytes).toBe(500);
+    expect(today.hours[8].bytes).toBe(100);
+    expect(today.hours[8].hasData).toBe(true);
+    expect(today.hours[9].bytes).toBe(250);
+    expect(today.total).toBe(900);
+    expect(today.peakHour).toBe(7);
+  });
+
   it('deletes legacy region distribution caches', async () => {
     const deleted = [];
     await cleanupLegacyKvCache({

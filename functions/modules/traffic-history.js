@@ -170,6 +170,12 @@ export function aggregatePeriodUsage(entries = [], now = Date.now()) {
     createRange('last30', '近30天', addDaysToDateKey(today, -29), today, now),
   ];
 
+  // 24 小时用量图：与时段统计共用同一次分配，不额外读写 KV
+  const hourlyDays = new Map([
+    [today, { key: 'today', label: '今日', date: today, hours: Array.from({ length: 24 }, (_, hour) => ({ hour, bytes: 0, recordedMs: 0 })) }],
+    [yesterday, { key: 'yesterday', label: '昨日', date: yesterday, hours: Array.from({ length: 24 }, (_, hour) => ({ hour, bytes: 0, recordedMs: 0 })) }],
+  ]);
+
   for (let i = 1; i < normalized.length; i++) {
     const previous = normalized[i - 1];
     const current = normalized[i];
@@ -186,11 +192,12 @@ export function aggregatePeriodUsage(entries = [], now = Date.now()) {
       const dateKey = `${shifted.getUTCFullYear()}-${pad2(shifted.getUTCMonth() + 1)}-${pad2(shifted.getUTCDate())}`;
       const hour = shifted.getUTCHours();
       const bucketDef = PERIOD_BUCKETS.find((bucket) => hour >= bucket.startHour && hour < bucket.endHour);
+      // 按整点切分：一段只落在一个小时和一个时段内，24 小时图与时段统计口径一致
       const boundaryTs = Date.UTC(
         shifted.getUTCFullYear(),
         shifted.getUTCMonth(),
         shifted.getUTCDate(),
-        bucketDef.endHour,
+        hour + 1,
       ) - BEIJING_OFFSET_MS;
       const segmentEnd = Math.min(current.ts, boundaryTs);
       if (segmentEnd <= cursor) break;
@@ -205,6 +212,12 @@ export function aggregatePeriodUsage(entries = [], now = Date.now()) {
         bucket.recordedMs += segmentMs;
         range.total += segmentBytes;
         range.recordedMs += segmentMs;
+      }
+
+      const hourlyDay = hourlyDays.get(dateKey);
+      if (hourlyDay) {
+        hourlyDay.hours[hour].bytes += segmentBytes;
+        hourlyDay.hours[hour].recordedMs += segmentMs;
       }
 
       cursor = segmentEnd;
@@ -251,5 +264,25 @@ export function aggregatePeriodUsage(entries = [], now = Date.now()) {
         buckets,
       };
     }),
+    hourly: Object.fromEntries([...hourlyDays.values()].map((day) => {
+      const hours = day.hours.map((slot) => ({
+        hour: slot.hour,
+        bytes: Math.round(slot.bytes),
+        hasData: slot.recordedMs > 0,
+        recordedMinutes: Math.round(slot.recordedMs / 60000),
+      }));
+      const peak = hours
+        .filter((slot) => slot.hasData)
+        .sort((a, b) => b.bytes - a.bytes)[0] || null;
+      return [day.key, {
+        key: day.key,
+        label: day.label,
+        date: day.date,
+        total: hours.reduce((sum, slot) => sum + slot.bytes, 0),
+        peakHour: peak ? peak.hour : null,
+        peakBytes: peak ? peak.bytes : 0,
+        hours,
+      }];
+    })),
   };
 }

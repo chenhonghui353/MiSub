@@ -73,4 +73,40 @@ describe('Overview period usage', () => {
     expect(wrapper.text()).toContain('20.000 GB');
     expect(localStorage.getItem('misubPeriodRange')).toBe('yesterday');
   });
+
+  it('renders 24 hourly bars for today and yesterday with peak label', async () => {
+    const hours = (peakHour, peakGB) => Array.from({ length: 24 }, (_, hour) => ({
+      hour,
+      bytes: hour === peakHour ? peakGB * 1024 ** 3 : hour < 12 ? 0.1 * 1024 ** 3 : 0,
+      hasData: hour < 12 || hour === peakHour,
+      recordedMinutes: 60,
+    }));
+    const wrapper = mount(Overview, {
+      props: {
+        subscriptions: [],
+        history: [],
+        periodUsage: {
+          entryCount: 40,
+          firstRecordAt: Date.now() - 48 * 60 * 60 * 1000,
+          lastRecordAt: Date.now(),
+          ranges: [range('today', '今日', 10 * 1024 ** 3)],
+          hourly: {
+            today: { key: 'today', label: '今日', date: '2026-12-30', total: 3 * 1024 ** 3, peakHour: 20, peakBytes: 2 * 1024 ** 3, hours: hours(20, 2) },
+            yesterday: { key: 'yesterday', label: '昨日', date: '2026-12-29', total: 4 * 1024 ** 3, peakHour: 21, peakBytes: 3 * 1024 ** 3, hours: hours(21, 3) },
+          },
+        },
+      },
+    });
+
+    expect(wrapper.text()).toContain('24 小时用量');
+    expect(wrapper.text()).toContain('今日峰值 20 时');
+    expect(wrapper.text()).toContain('2.000 GB');
+    // 默认详情为今日峰值小时
+    expect(wrapper.text()).toContain('20 时');
+    const hourButtons = wrapper.findAll('button').filter((button) => button.attributes('title')?.includes('时：今日'));
+    expect(hourButtons).toHaveLength(24);
+    await hourButtons[21].trigger('click');
+    expect(wrapper.text()).toContain('21 时');
+    expect(wrapper.text()).toContain('3.000 GB');
+  });
 });
