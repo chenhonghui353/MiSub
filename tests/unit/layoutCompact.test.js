@@ -53,6 +53,19 @@ describe('compact layout (首屏压缩 / 工具栏两行)', () => {
     expect(wrapper.text()).not.toContain('9990 天');
   });
 
+  it('shows last data update time from local report timestamps', () => {
+    const now = Date.now();
+    const fresh = { ...sub, id: 'a', lastLocalReportAt: now - 14 * 60000 };
+    const stale = { ...sub, id: 'b', name: '机场B', lastLocalReportAt: now - 3 * 3600000 };
+    const wrapper = mount(Overview, {
+      props: { subscriptions: [fresh, stale], history: [], periodUsage: null },
+    });
+    const text = wrapper.text();
+    expect(text).toContain('上次更新');
+    expect(text).toContain('14 分钟前');
+    expect(text).toContain('1 个订阅上报延迟');
+  });
+
   it('subscription toolbar puts add on row one and sort/page-size on row two', () => {
     const wrapper = mount(SubscriptionPanel, {
       props: {

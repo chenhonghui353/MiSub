@@ -173,11 +173,38 @@ const statusLine = computed(() => {
   };
 });
 
+// 上次更新时间：以订阅实际上报时间（lastLocalReportAt）为准，
+// 没有本地上报时退回页面刷新时间。某个订阅超过 1 小时没上报时单独标注。
+const lastDataUpdate = computed(() => {
+  const times = enabledSubs.value
+    .map((sub) => Number(sub.lastLocalReportAt || 0))
+    .filter((t) => t > 0);
+  if (!times.length) return { latest: props.lastUpdated || null, staleCount: 0 };
+  const latest = Math.max(...times);
+  const staleCount = times.filter((t) => latest - t > 60 * 60 * 1000).length;
+  return { latest, staleCount };
+});
+
+const updatedStale = computed(() => {
+  const { latest, staleCount } = lastDataUpdate.value;
+  return staleCount > 0 || (latest && Date.now() - latest > 40 * 60 * 1000);
+});
+
 const updatedText = computed(() => {
   if (props.isRefreshing) return '正在更新…';
-  if (!props.lastUpdated) return '';
-  const d = new Date(props.lastUpdated);
-  return `更新于 ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  const { latest, staleCount } = lastDataUpdate.value;
+  if (!latest) return '';
+  const d = new Date(latest);
+  const now = new Date();
+  const hhmm = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+  const sameDay = d.toDateString() === now.toDateString();
+  const yesterday = new Date(now); yesterday.setDate(now.getDate() - 1);
+  const dayLabel = sameDay ? '' : (d.toDateString() === yesterday.toDateString()
+    ? '昨天 ' : `${d.getMonth() + 1}月${d.getDate()}日 `);
+  const ageMin = Math.max(0, Math.floor((Date.now() - latest) / 60000));
+  const ageText = ageMin < 1 ? '刚刚' : ageMin < 120 ? `${ageMin} 分钟前` : '';
+  const staleText = staleCount > 0 ? ` · ${staleCount} 个订阅上报延迟` : '';
+  return `上次更新 ${dayLabel}${hhmm}${ageText ? `（${ageText}）` : ''}${staleText}`;
 });
 
 // 流量重置日：某订阅已用在相邻两天快照间变小，折线图上用菱形标记并注明是哪个机场
@@ -841,7 +868,7 @@ watch(
           <span class="h-2 w-2 shrink-0 rounded-full" :class="statusLine.ok ? 'bg-emerald-500' : 'bg-amber-500'"></span>
           <span class="min-w-0 break-words">{{ statusLine.text }}</span>
         </p>
-        <p v-if="updatedText" class="shrink-0 text-xs tabular-nums text-gray-500 dark:text-gray-400">{{ updatedText }}</p>
+        <p v-if="updatedText" class="shrink-0 text-xs tabular-nums" :class="updatedStale ? 'font-medium text-amber-600 dark:text-amber-400' : 'text-gray-500 dark:text-gray-400'">{{ updatedText }}</p>
       </div>
 
       <!-- 标题 + 模式切换 / 自定义布局（右上角小控件） -->
