@@ -96,18 +96,19 @@ describe('Overview rate table + marks', () => {
 
     const text = wrapper.text();
     expect(text).toContain('用量速率表');
-    expect(text).toContain('近1小时平均');
-    expect(text).toContain('近6小时平均');
+    expect(text).toContain('近1小时');
+    expect(text).toContain('近6小时');
     expect(text).toContain('512.000 MB/小时');
     expect(text).toContain('数据积累中'); // 最近 3 小时无足够数据
     expect(text).toContain('今日峰值小时');
     expect(text).toContain('20 时');
-    // 总速率四张小卡两列排布，大数字不许省略号截断
-    const rateGrid = wrapper.findAll('div').find((d) => d.classes().includes('grid-cols-2') && d.classes().includes('gap-2'));
-    expect(rateGrid).toBeTruthy();
-    const bigNumbers = wrapper.findAll('p').filter((el) => el.text().includes('512.000'));
-    expect(bigNumbers.length).toBeGreaterThan(0);
-    for (const el of bigNumbers) expect(el.classes()).not.toContain('truncate');
+    // 抽屉式：默认收起明细，点近1小时才展开共用量与逐订阅
+    const drawerHeads = wrapper.findAll('button').filter((b) => b.text().includes('平均速率'));
+    expect(drawerHeads.length).toBe(3);
+    const firstDetail = () => wrapper.findAll('p').find((el) => el.text().includes('这段时间共用'));
+    expect(firstDetail().element.parentElement.style.display).toBe('none');
+    await drawerHeads[0].trigger('click');
+    expect(firstDetail().element.parentElement.style.display).not.toBe('none');
     // 折叠标题摘要手机端换行显示、不截断；标题不换行
     const summaries = wrapper.findAll('span').filter((el) => el.classes().includes('break-words') && el.classes().includes('text-right'));
     expect(summaries.length).toBeGreaterThanOrEqual(8);

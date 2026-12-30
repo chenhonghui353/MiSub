@@ -691,6 +691,21 @@ const ratePerSub = computed(() => {
   }));
 });
 
+// 速率表抽屉：点近1/3/6小时才展开该时段的共用量与逐订阅明细，默认全收起
+const openRateKey = ref(null);
+const toggleRateDrawer = (key) => {
+  openRateKey.value = openRateKey.value === key ? null : key;
+};
+const rateField = { last1h: 'last1hBytesPerHour', last3h: 'last3hBytesPerHour', last6h: 'last6hBytesPerHour' };
+const rateRowsFor = (key) => {
+  const field = rateField[key];
+  const rows = ratePerSub.value.filter((r) => r[field] !== null && r[field] !== undefined);
+  const max = Math.max(...rows.map((r) => r[field]), 1);
+  return [...rows]
+    .sort((a, b) => b[field] - a[field])
+    .map((r) => ({ ...r, rateValue: r[field], rateWidth: Math.max(2, Math.round((r[field] / max) * 100)) }));
+};
+
 const rateCards = computed(() => [
   {
     key: 'last1h',
@@ -1405,54 +1420,52 @@ watch(
           <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.rate }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
         </button>
         <div v-show="isDashboard || openSections.rate" class="px-4 pb-4 sm:px-5">
-          <div class="grid grid-cols-2 gap-2">
-            <div v-for="card in rateCards" :key="card.key" class="min-w-0 rounded-2xl bg-gray-50 px-3 py-2.5 dark:bg-white/5">
-              <p class="text-[11px] text-gray-400">{{ card.label }}平均</p>
-              <template v-if="card.rate">
-                <p class="mt-0.5 whitespace-nowrap text-base font-bold leading-snug tabular-nums tracking-tight text-gray-900 dark:text-white">
+          <div class="overflow-hidden rounded-2xl ring-1 ring-gray-100 dark:ring-white/5">
+            <div v-for="card in rateCards" :key="card.key" class="border-b border-gray-100 last:border-b-0 dark:border-white/5">
+              <button class="flex w-full items-center gap-2 bg-gray-50/70 px-3.5 py-3 text-left transition-colors hover:bg-gray-50 dark:bg-white/5 dark:hover:bg-white/10" @click="toggleRateDrawer(card.key)">
+                <span class="text-sm font-semibold text-gray-800 dark:text-gray-100">{{ card.label }}</span>
+                <span class="text-[11px] text-gray-400">平均速率</span>
+                <span v-if="card.rate" class="ml-auto whitespace-nowrap text-[15px] font-bold tabular-nums tracking-tight text-gray-900 dark:text-white">
                   {{ formatRateMB(card.rate.bytesPerHour) }}<span class="text-[11px] font-medium text-gray-400"> MB/小时</span>
-                </p>
-                <p class="mt-0.5 whitespace-nowrap text-[11px] tabular-nums text-gray-400">共用 {{ formatBytes(card.rate.totalBytes) }} · 已记录 {{ card.rate.recordedMinutes }} 分钟</p>
-              </template>
-              <template v-else>
-                <p class="mt-0.5 text-base font-bold text-gray-400">数据积累中</p>
-                <p class="mt-0.5 text-[11px] text-gray-400">记录攒够后自动计算</p>
-              </template>
+                </span>
+                <span v-else class="ml-auto text-sm font-medium text-gray-400">数据积累中</span>
+                <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300" :class="{ 'rotate-180': openRateKey === card.key }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
+              </button>
+              <div v-show="openRateKey === card.key" class="px-3.5 py-3">
+                <template v-if="card.rate">
+                  <p class="text-[12px] tabular-nums text-gray-500 dark:text-gray-400">
+                    这段时间共用 <span class="font-semibold text-gray-800 dark:text-gray-100">{{ formatBytes(card.rate.totalBytes) }}</span> · 已记录 {{ card.rate.recordedMinutes }} 分钟
+                  </p>
+                  <div v-if="rateRowsFor(card.key).length" class="mt-2">
+                    <div class="grid grid-cols-[minmax(56px,1fr)_92px_76px] items-center gap-x-2 border-b border-gray-100 pb-1.5 text-[11px] text-gray-400 dark:border-white/5">
+                      <span>逐订阅</span>
+                      <span class="text-right">速率 MB/小时</span>
+                      <span class="text-right">今日累计</span>
+                    </div>
+                    <div v-for="row in rateRowsFor(card.key)" :key="row.id" class="relative grid grid-cols-[minmax(56px,1fr)_92px_76px] items-center gap-x-2 border-b border-gray-50 py-1.5 last:border-b-0 dark:border-white/5">
+                      <span class="absolute inset-y-1 left-0 rounded-md opacity-10" :style="{ width: row.rateWidth + '%', backgroundColor: getSubColor(row.id) || '#0f766e' }"></span>
+                      <span class="relative flex min-w-0 items-center gap-1.5">
+                        <span v-if="getSubColor(row.id)" class="h-2 w-2 shrink-0 rounded-full" :style="{ background: getSubColor(row.id) }"></span>
+                        <span class="truncate text-[13px] font-medium text-gray-700 dark:text-gray-200">{{ row.name || '未命名' }}</span>
+                      </span>
+                      <span class="relative whitespace-nowrap text-right text-[12px] font-semibold tabular-nums text-gray-800 dark:text-gray-100">
+                        {{ formatRateMB(row.rateValue) }}<span v-if="card.key === 'last1h' && row.trend === 'up'" class="text-amber-600 dark:text-amber-400" title="比近3小时平均更快">↑</span><span v-else-if="card.key === 'last1h' && row.trend === 'down'" class="text-emerald-600 dark:text-emerald-400" title="比近3小时平均更慢">↓</span>
+                      </span>
+                      <span class="relative whitespace-nowrap text-right text-[12px] tabular-nums text-gray-500 dark:text-gray-400">{{ formatBytes(row.todayBytes) }}</span>
+                    </div>
+                  </div>
+                  <p v-else class="mt-2 text-[12px] text-gray-400">逐订阅明细还在积累，记录满 20 分钟后显示。</p>
+                </template>
+                <p v-else class="text-[12px] text-gray-400">这个时段的记录还没攒够，攒够后自动计算。</p>
+              </div>
             </div>
-            <div class="min-w-0 rounded-2xl bg-teal-50/80 px-3 py-2.5 dark:bg-teal-500/10">
-              <p class="text-[11px] text-gray-400">今日峰值小时</p>
-              <template v-if="todayPeak?.peakHour !== null && todayPeak?.peakHour !== undefined">
-                <p class="mt-0.5 whitespace-nowrap text-base font-bold leading-snug tabular-nums tracking-tight text-teal-700 dark:text-teal-300">{{ todayPeak.peakHour }} 时</p>
-                <p class="mt-0.5 whitespace-nowrap text-[11px] tabular-nums text-gray-400">用了 {{ formatBytes(todayPeak.peakBytes) }}</p>
-              </template>
-              <template v-else>
-                <p class="mt-0.5 text-base font-bold text-gray-400">数据积累中</p>
-                <p class="mt-0.5 text-[11px] text-gray-400">今日还没有小时记录</p>
-              </template>
-            </div>
-          </div>
-          <div v-if="ratePerSub.length" class="mt-3">
-            <div class="grid grid-cols-[minmax(50px,1fr)_52px_52px_52px_64px] items-center gap-x-1.5 border-b border-gray-100 pb-1.5 text-[11px] text-gray-400 dark:border-white/5">
-              <span>逐订阅</span>
-              <span class="text-right">近1小时</span>
-              <span class="text-right">近3小时</span>
-              <span class="text-right">近6小时</span>
-              <span class="text-right">今日累计</span>
-            </div>
-            <div v-for="row in ratePerSub" :key="row.id" class="relative grid grid-cols-[minmax(50px,1fr)_52px_52px_52px_64px] items-center gap-x-1.5 border-b border-gray-50 py-1.5 last:border-b-0 dark:border-white/5">
-              <span class="absolute inset-y-1 left-0 rounded-md opacity-10" :style="{ width: row.width + '%', backgroundColor: getSubColor(row.id) || '#0f766e' }"></span>
-              <span class="relative flex min-w-0 items-center gap-1.5">
-                <span v-if="getSubColor(row.id)" class="h-2 w-2 shrink-0 rounded-full" :style="{ background: getSubColor(row.id) }"></span>
-                <span class="truncate text-[13px] font-medium text-gray-700 dark:text-gray-200">{{ row.name || '未命名' }}</span>
+            <div class="flex items-center gap-2 bg-teal-50/70 px-3.5 py-3 dark:bg-teal-500/10">
+              <span class="text-sm font-semibold text-gray-800 dark:text-gray-100">今日峰值小时</span>
+              <span v-if="todayPeak?.peakHour !== null && todayPeak?.peakHour !== undefined" class="ml-auto whitespace-nowrap text-[15px] font-bold tabular-nums tracking-tight text-teal-700 dark:text-teal-300">
+                {{ todayPeak.peakHour }} 时<span class="text-[11px] font-medium text-gray-400"> · 用了 {{ formatBytes(todayPeak.peakBytes) }}</span>
               </span>
-              <span class="relative whitespace-nowrap text-right text-[12px] tabular-nums text-gray-600 dark:text-gray-300">
-                {{ formatRateMB(row.last1hBytesPerHour) }}<span v-if="row.trend === 'up'" class="font-semibold text-amber-600 dark:text-amber-400" title="比近3小时平均更快">↑</span><span v-else-if="row.trend === 'down'" class="text-emerald-600 dark:text-emerald-400" title="比近3小时平均更慢">↓</span>
-              </span>
-              <span class="relative whitespace-nowrap text-right text-[12px] tabular-nums text-gray-600 dark:text-gray-300">{{ formatRateMB(row.last3hBytesPerHour) }}</span>
-              <span class="relative whitespace-nowrap text-right text-[12px] tabular-nums text-gray-600 dark:text-gray-300">{{ formatRateMB(row.last6hBytesPerHour) }}</span>
-              <span class="relative whitespace-nowrap text-right text-[12px] font-semibold tabular-nums text-gray-800 dark:text-gray-100">{{ formatBytes(row.todayBytes) }}</span>
+              <span v-else class="ml-auto text-sm font-medium text-gray-400">数据积累中</span>
             </div>
-            <p class="mt-1.5 text-right text-[11px] text-gray-400">速率单位：MB/小时</p>
           </div>
           <p class="mt-3 text-[11px] leading-relaxed tabular-nums text-gray-400">
             按每 20 分钟快照逐订阅做差计算（重置与新订阅存量不计）<span v-if="usageRates?.lastRecordAt"> · 最近记录 {{ formatPeriodRecordTime(usageRates.lastRecordAt) }}</span>
