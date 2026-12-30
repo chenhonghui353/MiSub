@@ -451,7 +451,7 @@ const setAnomalyThreshold = (value) => {
 };
 const anomalyDates = computed(() => computeAnomalyDates(dailySeries.value, anomalyThreshold.value));
 
-// 用量环比：日（最近一天 vs 前一天）/ 周（近7天 vs 前7天）；每日记录只保留30天，不再做月环比
+// 用量环比：日（最近一天 vs 前一天）/ 周（近7天 vs 前7天）；每日记录只保留33天，不再做月环比
 // 间隔多天的快照差按天均摊到每一天，再按日历窗口求和；上期覆盖不足一半时只报本期、不算百分比
 const comparisons = computed(() => {
   const points = [...props.history].sort((a, b) => a.date.localeCompare(b.date));

@@ -110,7 +110,7 @@ describe('traffic period usage', () => {
     expect(entries[0]).toMatchObject({ date: '2026-12-27', hour: 22, totalUsed: 150 });
   });
 
-  it('keeps only the latest 30 calendar days of daily history', () => {
+  it('keeps only the latest 33 calendar days of daily history', () => {
     const history = Array.from({ length: 40 }, (_, index) => {
       const date = new Date(Date.UTC(2026, 10, 18 + index));
       return { date: date.toISOString().slice(0, 10), totalUsed: index };
@@ -118,16 +118,16 @@ describe('traffic period usage', () => {
 
     const trimmed = trimDailyTrafficHistory(history, '2026-12-27');
 
-    expect(trimmed).toHaveLength(30);
-    expect(trimmed[0].date).toBe('2026-11-28');
+    expect(trimmed).toHaveLength(33);
+    expect(trimmed[0].date).toBe('2026-11-25');
     expect(trimmed.at(-1).date).toBe('2026-12-27');
   });
 
-  it('keeps only the latest 30 days of hourly history', () => {
+  it('keeps only the latest 33 days of hourly history', () => {
     const now = beijingTimestamp('2026-12-27', 22, 10);
     const entries = [
-      { ts: now - 31 * 24 * 60 * 60 * 1000, totalUsed: 1 },
-      { ts: now - 30 * 24 * 60 * 60 * 1000, totalUsed: 2 },
+      { ts: now - 34 * 24 * 60 * 60 * 1000, totalUsed: 1 },
+      { ts: now - 33 * 24 * 60 * 60 * 1000, totalUsed: 2 },
       { ts: now, totalUsed: 3 },
     ];
 

@@ -12,7 +12,8 @@ export const LEGACY_KV_CACHE_KEYS = ['region_distribution_v1', 'region_distribut
 const HOUR_MS = 60 * 60 * 1000;
 const DAY_MS = 24 * HOUR_MS;
 const BEIJING_OFFSET_MS = 8 * HOUR_MS;
-export const TRAFFIC_RETENTION_DAYS = 30;
+// 样本数据（每日/小时快照）只保留最近 33 天，写入时自动裁掉更旧的
+export const TRAFFIC_RETENTION_DAYS = 33;
 const HOURLY_RETENTION_MS = TRAFFIC_RETENTION_DAYS * DAY_MS;
 const MAX_ALLOCATION_INTERVAL_MS = 4 * HOUR_MS;
 
