@@ -42,7 +42,6 @@ import {
     parseUserInfoHeader,
 } from './fetch-guard.js';
 import { handleLocalReportRequest } from './local-report.js';
-import { handleCfQuotaRequest } from './cf-quota.js';
 import { isCloudSubscription, isLocalReportSubscription } from './subscription-source.js';
 
 // 常量定义
@@ -186,9 +185,6 @@ export async function handleApiRequest(request, env) {
 
         case '/traffic_history':
             return await handleTrafficHistory(request, env);
-
-        case '/cf_quota':
-            return await handleCfQuotaRequest(request, env);
 
         case '/region_distribution':
             return await handleRegionDistribution(request, env);
