@@ -86,6 +86,28 @@ export function sanitizeTrafficSubs(subs) {
   return sanitized;
 }
 
+export async function recordDailyTrafficSnapshot(env, snapshot) {
+  if (!env?.MISUB_KV) return [];
+  const timestamp = Number(snapshot?.timestamp) || Date.now();
+  const { date } = beijingParts(timestamp);
+  const entry = {
+    date,
+    totalUsed: Number(snapshot.totalUsed),
+    total: Number(snapshot.total),
+    remaining: Number(snapshot.remaining),
+    subs: sanitizeTrafficSubs(snapshot.subs),
+    updatedAt: new Date(timestamp).toISOString(),
+  };
+  const existing = (await env.MISUB_KV.get(KV_KEY_TRAFFIC_HISTORY, 'json')) || [];
+  const history = Array.isArray(existing) ? existing : [];
+  const idx = history.findIndex((h) => h.date === date);
+  if (idx >= 0) history[idx] = entry;
+  else history.push(entry);
+  const trimmed = trimDailyTrafficHistory(history, date);
+  await env.MISUB_KV.put(KV_KEY_TRAFFIC_HISTORY, JSON.stringify(trimmed));
+  return trimmed;
+}
+
 export async function recordHourlyTrafficSnapshot(env, snapshot) {
   if (!env?.MISUB_KV) return [];
 

@@ -6,11 +6,10 @@
 import { formatBytes } from './utils.js';
 import { KV_KEY_SUBS, KV_KEY_SETTINGS, DEFAULT_SETTINGS } from './config.js';
 import {
-    KV_KEY_TRAFFIC_HISTORY,
     beijingParts,
     cleanupLegacyKvCache,
+    recordDailyTrafficSnapshot,
     recordHourlyTrafficSnapshot,
-    trimDailyTrafficHistory,
 } from './traffic-history.js';
 import {
     loadFetchGuard,
@@ -184,15 +183,40 @@ export async function checkAndNotify(sub, settings, env) {
 }
 
 /**
- * 每小时轻量记录：只拉各订阅的流量响应头，不拉节点、不发通知。
- * 凌晨 00:10 仍走下方完整定时任务，其余整点走这里。
+ * 定时触发模式（北京时间）：
+ * - 00:10 daily：完整刷新（云端拉取 + 节点数 + 通知 + 每日/小时快照）
+ * - 每小时 :10 hourly：拉云端订阅流量头 + 每日/小时快照
+ * - 每小时 :30/:50 light：只用已上报数据记每日/小时快照，不拉机场
+ * 这样首页三层数据都跟本地上报一样每 20 分钟刷新一轮，
+ * 机场拉取频率保持每小时一次不变。
  */
-async function handleHourlyCronTrigger(env) {
+export function resolveCronMode({ hour, minute }) {
+    if (hour === 0 && minute < 20) return 'daily';
+    return minute < 20 ? 'hourly' : 'light';
+}
+
+function buildTrafficSnapshot(allSubs) {
+    const REASONABLE_LIMIT = 10 * 1024 ** 5;
+    let totalUsed = 0;
+    let total = 0;
+    const subs = {};
+    for (const sub of allSubs) {
+        const info = sub.userInfo;
+        if (!sub.enabled || !isSubscriptionItem(sub) || !info || !(info.total > 0) || info.total >= REASONABLE_LIMIT) continue;
+        const used = (info.upload || 0) + (info.download || 0);
+        totalUsed += used;
+        total += info.total;
+        subs[sub.id] = { name: sub.name || '', used, total: info.total };
+    }
+    return { totalUsed, total, remaining: Math.max(0, total - totalUsed), subs };
+}
+
+async function handleHourlyCronTrigger(env, { pullCloud = true } = {}) {
     const { StorageFactory } = await import('../storage-adapter.js');
     const storageAdapter = StorageFactory.createAdapter(env, await StorageFactory.getStorageType(env));
     const originalSubs = await storageAdapter.get(KV_KEY_SUBS) || [];
     const allSubs = JSON.parse(JSON.stringify(originalSubs));
-    const candidates = allSubs.filter((sub) => sub.enabled && isCloudSubscription(sub));
+    const candidates = pullCloud ? allSubs.filter((sub) => sub.enabled && isCloudSubscription(sub)) : [];
 
     const guard = await loadFetchGuard(env);
     const results = await Promise.all(candidates.map(async (sub) => {
@@ -243,36 +267,26 @@ async function handleHourlyCronTrigger(env) {
     const failedCount = results.length - updatedCount - skippedCount;
     // 不回写订阅表，避免整点记录与用户正在保存的订阅编辑互相覆盖。
 
-    const REASONABLE_LIMIT = 10 * 1024 ** 5;
-    let totalUsed = 0;
-    let total = 0;
-    const subs = {};
-    for (const sub of allSubs) {
-        const info = sub.userInfo;
-        if (!sub.enabled || !isSubscriptionItem(sub) || !info || !(info.total > 0) || info.total >= REASONABLE_LIMIT) continue;
-        const used = (info.upload || 0) + (info.download || 0);
-        totalUsed += used;
-        total += info.total;
-        subs[sub.id] = { name: sub.name || '', used, total: info.total };
-    }
-
+    const { totalUsed, total, remaining, subs } = buildTrafficSnapshot(allSubs);
     const timestamp = Date.now();
     let recorded = false;
     if (total > 0 && env.MISUB_KV) {
-        await recordHourlyTrafficSnapshot(env, {
+        const snapshot = {
             timestamp,
             totalUsed,
             total,
-            remaining: Math.max(0, total - totalUsed),
+            remaining,
             subs,
-            source: 'cron-hourly',
-        });
+            source: pullCloud ? 'cron-hourly' : 'cron-20m',
+        };
+        await recordDailyTrafficSnapshot(env, snapshot);
+        await recordHourlyTrafficSnapshot(env, snapshot);
         recorded = true;
     }
 
     const summary = {
         success: true,
-        mode: 'hourly',
+        mode: pullCloud ? 'hourly' : 'light',
         recorded,
         recordedAt: new Date(timestamp).toISOString(),
         summary: {
@@ -295,8 +309,9 @@ async function handleHourlyCronTrigger(env) {
  * @returns {Promise<Response>}
  */
 export async function handleCronTrigger(env) {
-    if (beijingParts().hour !== 0) {
-        return handleHourlyCronTrigger(env);
+    const mode = resolveCronMode(beijingParts());
+    if (mode !== 'daily') {
+        return handleHourlyCronTrigger(env, { pullCloud: mode === 'hourly' });
     }
     const { StorageFactory } = await import('../storage-adapter.js');
     const { checkAndNotify } = await import('./notifications.js');
@@ -389,39 +404,14 @@ export async function handleCronTrigger(env) {
     // 记录今日流量快照（趋势图数据，含各订阅明细）
     try {
         if (env.MISUB_KV) {
-            const REASONABLE_LIMIT = 10 * 1024 ** 5;
-            let totalUsed = 0, total = 0;
-            const subs = {};
-            for (const sub of allSubs) {
-                const info = sub.userInfo;
-                if (sub.enabled && isSubscriptionItem(sub) && info && info.total > 0 && info.total < REASONABLE_LIMIT) {
-                    const used = (info.upload || 0) + (info.download || 0);
-                    totalUsed += used;
-                    total += info.total;
-                    subs[sub.id] = { name: sub.name || '', used, total: info.total };
-                }
-            }
+            const { totalUsed, total, remaining, subs } = buildTrafficSnapshot(allSubs);
             if (total > 0) {
                 const timestamp = Date.now();
                 const { date } = beijingParts(timestamp);
-                const remaining = Math.max(0, total - totalUsed);
-                const history = (await env.MISUB_KV.get(KV_KEY_TRAFFIC_HISTORY, 'json')) || [];
-                const entry = { date, totalUsed, total, remaining, subs, updatedAt: new Date(timestamp).toISOString() };
-                const idx = history.findIndex((h) => h.date === date);
-                if (idx >= 0) history[idx] = entry; else history.push(entry);
-                await env.MISUB_KV.put(
-                    KV_KEY_TRAFFIC_HISTORY,
-                    JSON.stringify(trimDailyTrafficHistory(history, date)),
-                );
+                const snapshot = { timestamp, totalUsed, total, remaining, subs, source: 'cron-daily' };
+                await recordDailyTrafficSnapshot(env, snapshot);
                 await cleanupLegacyKvCache(env);
-                await recordHourlyTrafficSnapshot(env, {
-                    timestamp,
-                    totalUsed,
-                    total,
-                    remaining,
-                    subs,
-                    source: 'cron-daily',
-                });
+                await recordHourlyTrafficSnapshot(env, snapshot);
                 console.log(`[Cron] Traffic snapshot recorded for ${date}`);
             }
         }

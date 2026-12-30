@@ -210,8 +210,12 @@ const refreshDataWhenVisible = async () => {
   }
 };
 
+let foregroundRefreshTimer = null;
+
 onMounted(() => {
   lastDataFetchAt = Date.now();
+  // 页面开着时每 20 分钟自动重新读后台数据，与本地上报同节奏
+  foregroundRefreshTimer = setInterval(refreshDataWhenVisible, 20 * 60 * 1000);
   initializeState();
   window.addEventListener('beforeunload', handleBeforeUnload);
   document.addEventListener('visibilitychange', refreshDataWhenVisible);
@@ -225,6 +229,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  if (foregroundRefreshTimer) clearInterval(foregroundRefreshTimer);
   window.removeEventListener('beforeunload', handleBeforeUnload);
   document.removeEventListener('visibilitychange', refreshDataWhenVisible);
   window.removeEventListener('focus', refreshDataWhenVisible);
