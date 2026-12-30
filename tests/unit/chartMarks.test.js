@@ -74,10 +74,7 @@ describe('Overview rate table + marks', () => {
         { key: 'evening', label: '晚上', range: '18:00–24:00', bytes: 2 * GB, share: 66.7, recordedHours: 0, hasData: false, dailyAverageBytes: null },
       ],
     }],
-    hourly: {
-      today: { key: 'today', label: '今日', date: '2026-12-30', total: 3 * GB, peakHour: 20, peakBytes: 2 * GB, hours: Array.from({ length: 24 }, (_, hour) => ({ hour, bytes: hour === 20 ? 2 * GB : 0, hasData: hour <= 20, recordedMinutes: 60 })) },
-      yesterday: { key: 'yesterday', label: '昨日', date: '2026-12-29', total: 1 * GB, peakHour: 21, peakBytes: 1 * GB, hours: Array.from({ length: 24 }, (_, hour) => ({ hour, bytes: 0, hasData: true, recordedMinutes: 60 })) },
-    },
+    todayPeak: { date: '2026-12-30', peakHour: 20, peakBytes: 2 * GB },
     rates: {
       last1h: { bytesPerHour: 0.5 * GB, totalBytes: 0.5 * GB, recordedMinutes: 60, coveragePercent: 100, fromTs: Date.now() - 3600000, toTs: Date.now() },
       last3h: null,

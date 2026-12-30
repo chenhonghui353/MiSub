@@ -205,11 +205,13 @@ export function aggregatePeriodUsage(entries = [], now = Date.now()) {
     createRange('last30', '近30天', addDaysToDateKey(today, -29), today, now),
   ];
 
-  // 24 小时用量图：与时段统计共用同一次分配，不额外读写 KV
-  const hourlyDays = new Map([
-    [today, { key: 'today', label: '今日', date: today, hours: Array.from({ length: 24 }, (_, hour) => ({ hour, bytes: 0, recordedMs: 0 })) }],
-    [yesterday, { key: 'yesterday', label: '昨日', date: yesterday, hours: Array.from({ length: 24 }, (_, hour) => ({ hour, bytes: 0, recordedMs: 0 })) }],
-  ]);
+  // 典型日用量曲线：近 7 天逐小时平均，与时段统计共用同一次分配，不额外读写 KV。
+  // todayHours 只为用量速率表的今日峰值小时保留内部计算，不再返回逐小时柱数据。
+  const typicalStart = addDaysToDateKey(today, -6);
+  const typicalHours = Array.from({ length: 24 }, (_, hour) => ({
+    hour, bytes: 0, recordedMs: 0, dates: new Set(),
+  }));
+  const todayHours = Array.from({ length: 24 }, (_, hour) => ({ hour, bytes: 0, recordedMs: 0 }));
 
   const validIntervals = [];
   for (let i = 1; i < normalized.length; i++) {
@@ -229,7 +231,7 @@ export function aggregatePeriodUsage(entries = [], now = Date.now()) {
       const dateKey = `${shifted.getUTCFullYear()}-${pad2(shifted.getUTCMonth() + 1)}-${pad2(shifted.getUTCDate())}`;
       const hour = shifted.getUTCHours();
       const bucketDef = PERIOD_BUCKETS.find((bucket) => hour >= bucket.startHour && hour < bucket.endHour);
-      // 按整点切分：一段只落在一个小时和一个时段内，24 小时图与时段统计口径一致
+      // 按整点切分：一段只落在一个小时和一个时段内，典型日曲线与时段统计口径一致
       const boundaryTs = Date.UTC(
         shifted.getUTCFullYear(),
         shifted.getUTCMonth(),
@@ -251,10 +253,14 @@ export function aggregatePeriodUsage(entries = [], now = Date.now()) {
         range.recordedMs += segmentMs;
       }
 
-      const hourlyDay = hourlyDays.get(dateKey);
-      if (hourlyDay) {
-        hourlyDay.hours[hour].bytes += segmentBytes;
-        hourlyDay.hours[hour].recordedMs += segmentMs;
+      if (dateKey >= typicalStart && dateKey <= today) {
+        typicalHours[hour].bytes += segmentBytes;
+        typicalHours[hour].recordedMs += segmentMs;
+        typicalHours[hour].dates.add(dateKey);
+      }
+      if (dateKey === today) {
+        todayHours[hour].bytes += segmentBytes;
+        todayHours[hour].recordedMs += segmentMs;
       }
 
       cursor = segmentEnd;
@@ -301,26 +307,39 @@ export function aggregatePeriodUsage(entries = [], now = Date.now()) {
         buckets,
       };
     }),
-    hourly: Object.fromEntries([...hourlyDays.values()].map((day) => {
-      const hours = day.hours.map((slot) => ({
+    typicalDay: (() => {
+      const hours = typicalHours.map((slot) => ({
         hour: slot.hour,
-        bytes: Math.round(slot.bytes),
-        hasData: slot.recordedMs > 0,
+        // 平均只按有记录的时长折算：3 天各记录满 1 小时 => 总量/3；部分记录按比例折算
+        avgBytes: slot.recordedMs > 0 ? Math.round(slot.bytes / (slot.recordedMs / HOUR_MS)) : 0,
+        totalBytes: Math.round(slot.bytes),
+        sampleDays: slot.dates.size,
         recordedMinutes: Math.round(slot.recordedMs / 60000),
+        hasData: slot.recordedMs > 0,
       }));
-      const peak = hours
-        .filter((slot) => slot.hasData)
-        .sort((a, b) => b.bytes - a.bytes)[0] || null;
-      return [day.key, {
-        key: day.key,
-        label: day.label,
-        date: day.date,
-        total: hours.reduce((sum, slot) => sum + slot.bytes, 0),
+      const peak = hours.filter((slot) => slot.hasData).sort((a, b) => b.avgBytes - a.avgBytes)[0] || null;
+      const sampleDates = new Set();
+      for (const slot of typicalHours) for (const d of slot.dates) sampleDates.add(d);
+      return {
+        days: 7,
+        startDate: typicalStart,
+        endDate: today,
+        sampleDays: sampleDates.size,
         peakHour: peak ? peak.hour : null,
-        peakBytes: peak ? peak.bytes : 0,
+        peakAvgBytes: peak ? peak.avgBytes : 0,
         hours,
-      }];
-    })),
+      };
+    })(),
+    todayPeak: (() => {
+      const peak = todayHours
+        .filter((slot) => slot.recordedMs > 0)
+        .sort((a, b) => b.bytes - a.bytes)[0] || null;
+      return {
+        date: today,
+        peakHour: peak ? peak.hour : null,
+        peakBytes: peak ? Math.round(peak.bytes) : 0,
+      };
+    })(),
     rates: computeUsageRates(
       validIntervals,
       normalized[normalized.length - 1]?.ts || null,

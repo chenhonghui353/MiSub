@@ -74,12 +74,14 @@ describe('Overview period usage', () => {
     expect(localStorage.getItem('misubPeriodRange')).toBe('yesterday');
   });
 
-  it('renders 24 hourly bars for today and yesterday with peak label', async () => {
-    const hours = (peakHour, peakGB) => Array.from({ length: 24 }, (_, hour) => ({
+  it('renders typical-day curve instead of 24 hourly bars', async () => {
+    const hours = Array.from({ length: 24 }, (_, hour) => ({
       hour,
-      bytes: hour === peakHour ? peakGB * 1024 ** 3 : hour < 12 ? 0.1 * 1024 ** 3 : 0,
-      hasData: hour < 12 || hour === peakHour,
-      recordedMinutes: 60,
+      avgBytes: hour === 20 ? 2 * 1024 ** 3 : hour < 12 ? 0.1 * 1024 ** 3 : 0,
+      totalBytes: hour === 20 ? 6 * 1024 ** 3 : 0,
+      sampleDays: hour < 12 || hour === 20 ? 3 : 0,
+      recordedMinutes: 180,
+      hasData: hour < 12 || hour === 20,
     }));
     const wrapper = mount(Overview, {
       props: {
@@ -90,34 +92,49 @@ describe('Overview period usage', () => {
           firstRecordAt: Date.now() - 48 * 60 * 60 * 1000,
           lastRecordAt: Date.now(),
           ranges: [range('today', '今日', 10 * 1024 ** 3)],
-          hourly: {
-            today: { key: 'today', label: '今日', date: '2026-12-30', total: 3 * 1024 ** 3, peakHour: 20, peakBytes: 2 * 1024 ** 3, hours: hours(20, 2) },
-            yesterday: { key: 'yesterday', label: '昨日', date: '2026-12-29', total: 4 * 1024 ** 3, peakHour: 21, peakBytes: 3 * 1024 ** 3, hours: hours(21, 3) },
+          typicalDay: {
+            days: 7, startDate: '2026-12-24', endDate: '2026-12-30',
+            sampleDays: 3, peakHour: 20, peakAvgBytes: 2 * 1024 ** 3, hours,
           },
+          todayPeak: { date: '2026-12-30', peakHour: 12, peakBytes: 430 * 1024 ** 2 },
+          rates: { last1h: null, last3h: null, lastRecordAt: Date.now() },
         },
       },
     });
 
-    expect(wrapper.text()).toContain('24 小时用量');
-    expect(wrapper.text()).toContain('今日峰值 20 时');
-    expect(wrapper.text()).toContain('2.000 GB');
-    // 默认详情为今日峰值小时
-    expect(wrapper.text()).toContain('20 时');
-    const hourButtons = wrapper.findAll('button').filter((button) => button.attributes('title')?.includes('时：今日'));
-    expect(hourButtons).toHaveLength(24);
-    // 手机端不溢出：24 组柱容器与按钮都可收缩，范围切换按钮等分宽度
-    const bars = wrapper.find('.hourly-bars');
-    expect(bars.classes()).toContain('w-full');
-    expect(bars.classes()).toContain('min-w-0');
-    for (const button of hourButtons) {
-      expect(button.classes()).toContain('min-w-0');
-      expect(button.classes()).toContain('flex-1');
-    }
+    expect(wrapper.text()).toContain('典型日用量曲线');
+    expect(wrapper.text()).toContain('通常 20 时最忙');
+    expect(wrapper.text()).toContain('样本 3 天');
+    expect(wrapper.text()).not.toContain('24 小时用量');
+    expect(wrapper.find('.hourly-bars').exists()).toBe(false);
+    // 速率表今日峰值仍显示（后端 todayPeak）
+    expect(wrapper.text()).toContain('今日峰值小时');
+    expect(wrapper.text()).toContain('12 时');
     const rangeButton = wrapper.findAll('button').find((button) => button.text() === '今日');
     expect(rangeButton.classes()).toContain('min-w-0');
     expect(rangeButton.classes()).toContain('flex-1');
-    await hourButtons[21].trigger('click');
-    expect(wrapper.text()).toContain('21 时');
-    expect(wrapper.text()).toContain('3.000 GB');
+  });
+
+  it('shows accumulating state when typical-day samples are insufficient', () => {
+    const wrapper = mount(Overview, {
+      props: {
+        subscriptions: [],
+        history: [],
+        periodUsage: {
+          entryCount: 3,
+          ranges: [range('today', '今日', 1024 ** 3)],
+          typicalDay: {
+            days: 7, sampleDays: 1, peakHour: 9, peakAvgBytes: 100,
+            hours: Array.from({ length: 24 }, (_, hour) => ({
+              hour, avgBytes: 0, totalBytes: 0, sampleDays: 0, recordedMinutes: 0, hasData: false,
+            })),
+          },
+          todayPeak: { peakHour: null, peakBytes: 0 },
+          rates: { last1h: null, last3h: null, lastRecordAt: null },
+        },
+      },
+    });
+    expect(wrapper.text()).toContain('典型日用量曲线');
+    expect(wrapper.text()).toContain('数据积累中');
   });
 });

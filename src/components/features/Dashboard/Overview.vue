@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref, watch } from 'vue';
+import { computed, onUnmounted, ref, watch } from 'vue';
 import {
   ANOMALY_THRESHOLDS,
   computeAnomalyDates,
@@ -7,6 +7,9 @@ import {
   normalizeAnomalyThreshold,
 } from '../../../lib/chartMarks.js';
 import { computeForecastInterval } from '../../../lib/forecastInterval.js';
+import { buildForecastPoints } from '../../../lib/trendForecast.js';
+import { getSubColor } from '../../../lib/subColors.js';
+import { remainingTitle } from '../../../lib/pageTitle.js';
 
 const props = defineProps({
   subscriptions: { type: Array, default: () => [] },
@@ -83,6 +86,14 @@ const totalTraffic = computed(() => {
     hasData: total > 0,
   };
 });
+
+// 标签页标题显示总剩余，离开概览（登出/切页卸载）恢复默认
+watch(
+  () => [totalTraffic.value.remaining, totalTraffic.value.hasData],
+  ([remaining, hasData]) => { document.title = remainingTitle(remaining, hasData); },
+  { immediate: true },
+);
+onUnmounted(() => { document.title = 'MISUB'; });
 
 const totalNodes = computed(
   () =>
@@ -174,16 +185,19 @@ const trend = computed(() => {
     if (diff >= 0) daily.push({ date: points[i].date, bytes: diff / gapDays });
   }
   const recent = daily.slice(-14);
-  const max = Math.max(...recent.map((d) => d.bytes), 1);
   const last7 = daily.slice(-7);
   const avgDaily = last7.length ? last7.reduce((a, d) => a + d.bytes, 0) / last7.length : 0;
+  // 预测延伸：未来 7 天虚线（近 7 天日均），数据不足 3 天不画
+  const forecastRaw = buildForecastPoints(daily, avgDaily, 7);
+  const max = Math.max(...recent.map((d) => d.bytes), avgDaily, 1);
   const estDays = avgDaily > 0 && totalTraffic.value.remaining > 0
     ? Math.floor(totalTraffic.value.remaining / avgDaily)
     : null;
   // 折线图几何：viewBox 320x160，顶部留白放数值标签
   const W = 320, H = 160, padL = 6, padR = 10, padT = 20, padB = 20;
   const scaleMax = max * 1.15;
-  const x = (i) => recent.length === 1 ? W / 2 : padL + (i / (recent.length - 1)) * (W - padL - padR);
+  const totalSlots = recent.length + forecastRaw.length;
+  const x = (i) => totalSlots === 1 ? W / 2 : padL + (i / (totalSlots - 1)) * (W - padL - padR);
   const y = (v) => padT + (1 - v / scaleMax) * (H - padT - padB);
   const chartPoints = recent.map((d, i) => ({
     ...d,
@@ -194,8 +208,18 @@ const trend = computed(() => {
     y: y(d.bytes),
   }));
   const baseY = y(0);
+  const forecastPoints = forecastRaw.map((d, i) => ({
+    ...d,
+    x: x(recent.length + i),
+    y: y(d.bytes),
+  }));
   return {
     points: chartPoints,
+    forecastPoints,
+    forecastPolyline: chartPoints.length && forecastPoints.length
+      ? [chartPoints[chartPoints.length - 1], ...forecastPoints]
+          .map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(' ')
+      : '',
     polyline: chartPoints.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(' '),
     area: chartPoints.length > 1
       ? `${chartPoints[0].x.toFixed(1)},${baseY.toFixed(1)} ${chartPoints.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(' ')} ${chartPoints[chartPoints.length - 1].x.toFixed(1)},${baseY.toFixed(1)}`
@@ -206,11 +230,15 @@ const trend = computed(() => {
     showValues: recent.length <= 7,
     xLabels: recent.length === 0
       ? []
-      : recent.length === 1
-        ? [{ x: W / 2, label: chartPoints[0].label }]
-        : [0, Math.floor((recent.length - 1) / 2), recent.length - 1]
-            .filter((v, i, a) => a.indexOf(v) === i)
-            .map((i) => ({ x: x(i), label: chartPoints[i].label })),
+      : [
+          { x: chartPoints[0].x, label: chartPoints[0].label },
+          ...(chartPoints.length > 1
+            ? [{ x: chartPoints[chartPoints.length - 1].x, label: chartPoints[chartPoints.length - 1].label }]
+            : []),
+          ...(forecastPoints.length
+            ? [{ x: forecastPoints[forecastPoints.length - 1].x, label: forecastPoints[forecastPoints.length - 1].label }]
+            : []),
+        ].filter((v, i, a) => a.findIndex((o) => o.x === v.x) === i),
     maxBytes: recent.length ? max : 0,
     scaleMax,
     avgDaily,
@@ -223,13 +251,14 @@ const trend = computed(() => {
 // 折线图点选：默认看最新一天，点任意点切换
 const selectedTrendDate = ref(null);
 const activeTrendPoint = computed(() =>
-  trend.value.points.find((pt) => pt.date === selectedTrendDate.value)
+  [...trend.value.points, ...trend.value.forecastPoints]
+    .find((pt) => pt.date === selectedTrendDate.value)
   || trend.value.points[trend.value.points.length - 1]
   || null
 );
 // 折线图拖动/悬停查看：按指针横坐标找最近的点
 const onTrendScrub = (event) => {
-  const pts = trend.value.points;
+  const pts = [...trend.value.points, ...trend.value.forecastPoints];
   if (!pts.length) return;
   const rect = event.currentTarget.getBoundingClientRect();
   const vx = ((event.clientX - rect.left) / rect.width) * 320;
@@ -280,7 +309,7 @@ const trendSubLines = computed(() => {
     .map((sub, idx) => ({
       id: sub.id,
       name: sub.name,
-      color: SUB_LINE_COLORS[idx],
+      color: getSubColor(sub.id, SUB_LINE_COLORS[idx]),
       polyline: trend.value.points
         .map((pt) => `${pt.x.toFixed(1)},${y(byDate.get(pt.date)?.[sub.id]?.bytes || 0).toFixed(1)}`)
         .join(' '),
@@ -562,29 +591,47 @@ const forecasts = computed(() => {
   return rows.sort((a, b) => (a.estDays ?? Infinity) - (b.estDays ?? Infinity));
 });
 
-// 24 小时用量图：今日/昨日逐小时柱（数据来自时段统计同一次请求）
-const hourlyUsage = computed(() => props.periodUsage?.hourly || null);
-const hourlyMaxBytes = computed(() =>
-  Math.max(
-    ...(hourlyUsage.value?.today?.hours || []).map((slot) => slot.bytes),
-    ...(hourlyUsage.value?.yesterday?.hours || []).map((slot) => slot.bytes),
-    1,
-  )
-);
-const selectedHour = ref(null);
-const activeHour = computed(() => {
-  if (selectedHour.value !== null) return selectedHour.value;
-  return hourlyUsage.value?.today?.peakHour ?? hourlyUsage.value?.yesterday?.peakHour ?? null;
-});
-const activeHourDetail = computed(() => {
-  const hour = activeHour.value;
-  if (hour === null || !hourlyUsage.value) return null;
+// 典型日用量曲线：近 7 天逐小时平均（替代原 24 小时图，复用时段统计同一次请求）
+const typicalDay = computed(() => props.periodUsage?.typicalDay || null);
+const typicalChart = computed(() => {
+  const data = typicalDay.value;
+  if (!data || data.sampleDays < 2) return null;
+  const W = 320, H = 140, padL = 6, padR = 10, padT = 18, padB = 20;
+  const max = Math.max(...data.hours.map((slot) => slot.avgBytes), 1);
+  const scaleMax = max * 1.15;
+  const x = (hour) => padL + (hour / 23) * (W - padL - padR);
+  const y = (v) => padT + (1 - v / scaleMax) * (H - padT - padB);
+  const points = data.hours.map((slot) => ({ ...slot, x: x(slot.hour), y: y(slot.avgBytes) }));
+  const baseY = y(0);
   return {
-    hour,
-    today: hourlyUsage.value.today?.hours?.[hour] || null,
-    yesterday: hourlyUsage.value.yesterday?.hours?.[hour] || null,
+    points,
+    polyline: points.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(' '),
+    area: `${points[0].x.toFixed(1)},${baseY.toFixed(1)} ${points.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(' ')} ${points[23].x.toFixed(1)},${baseY.toFixed(1)}`,
+    baseY,
+    peakHour: data.peakHour,
+    peakAvgBytes: data.peakAvgBytes,
+    sampleDays: data.sampleDays,
+    xLabels: [0, 6, 12, 18, 23].map((hour) => ({ x: x(hour), label: `${hour}时` })),
   };
 });
+const selectedTypicalHour = ref(null);
+const activeTypicalPoint = computed(() => {
+  if (!typicalChart.value) return null;
+  const hour = selectedTypicalHour.value ?? typicalChart.value.peakHour ?? 0;
+  return typicalChart.value.points[hour] || null;
+});
+const onTypicalScrub = (event) => {
+  if (!typicalChart.value) return;
+  const rect = event.currentTarget.getBoundingClientRect();
+  const vx = ((event.clientX - rect.left) / rect.width) * 320;
+  let nearest = typicalChart.value.points[0];
+  for (const pt of typicalChart.value.points) {
+    if (Math.abs(pt.x - vx) < Math.abs(nearest.x - vx)) nearest = pt;
+  }
+  selectedTypicalHour.value = nearest.hour;
+};
+// 今日峰值小时（速率表用，后端内部计算，不再返回 24 小时柱数据）
+const todayPeak = computed(() => props.periodUsage?.todayPeak || null);
 
 // 用量速率表：最近 1 / 3 小时平均速率 + 今日峰值小时（复用时段统计数据，零额外请求）
 const usageRates = computed(() => props.periodUsage?.rates || null);
@@ -912,7 +959,10 @@ watch(
         <div v-if="usageBars.length" class="mt-4 space-y-4">
           <div v-for="{ sub, traffic } in usageBars" :key="sub.id">
             <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-sm">
-              <span class="min-w-0 truncate font-medium text-gray-800 dark:text-gray-100">{{ sub.name || '未命名订阅' }}</span>
+              <span class="flex min-w-0 items-center gap-1.5 font-medium text-gray-800 dark:text-gray-100">
+                <span v-if="getSubColor(sub)" class="h-2 w-2 shrink-0 rounded-full" :style="{ background: getSubColor(sub) }"></span>
+                <span class="min-w-0 truncate">{{ sub.name || '未命名订阅' }}</span>
+              </span>
               <span class="shrink-0 text-[13px] tabular-nums text-gray-400 sm:text-sm">
                 {{ remainingFirst ? `剩余 ${formatBytes(traffic.remaining)}` : formatBytes(traffic.used) }} / {{ formatBytes(traffic.total) }}
                 <span class="ml-1 font-semibold text-gray-700 dark:text-gray-200">{{ (remainingFirst ? 100 - traffic.percent : traffic.percent).toFixed(1) }}%</span>
@@ -921,8 +971,8 @@ watch(
             <div class="mt-1.5 h-2 overflow-hidden rounded-full bg-emerald-100 dark:bg-emerald-500/15">
               <div
                 class="h-full rounded-full transition-all duration-500"
-                :class="barColor(traffic.percent)"
-                :style="{ width: Math.max(traffic.percent, 1) + '%' }"
+                :class="getSubColor(sub) ? '' : barColor(traffic.percent)"
+                :style="{ width: Math.max(traffic.percent, 1) + '%', backgroundColor: getSubColor(sub) || undefined }"
               ></div>
             </div>
           </div>
@@ -1004,6 +1054,30 @@ watch(
             stroke-linejoin="round"
             stroke-linecap="round"
           />
+          <polyline
+            v-if="trend.forecastPoints.length"
+            :points="trend.forecastPolyline"
+            fill="none"
+            stroke-dasharray="5 4"
+            class="stroke-teal-600/60 dark:stroke-teal-400/60"
+            stroke-width="2.5"
+            stroke-linejoin="round"
+            stroke-linecap="round"
+          />
+          <g v-for="pt in trend.forecastPoints" :key="'f-' + pt.date">
+            <circle :cx="pt.x" :cy="pt.y" r="3" class="fill-white stroke-teal-600 dark:fill-gray-900 dark:stroke-teal-400" stroke-width="1.5" />
+            <circle :cx="pt.x" :cy="pt.y" r="13" fill="transparent" class="cursor-pointer" @click="selectedTrendDate = pt.date">
+              <title>{{ pt.date }} 预测用量：{{ formatBytes(pt.bytes) }}</title>
+            </circle>
+          </g>
+          <text
+            v-if="trend.forecastPoints.length"
+            :x="trend.forecastPoints[trend.forecastPoints.length - 1].x"
+            :y="trend.forecastPoints[trend.forecastPoints.length - 1].y - 9"
+            font-size="10.5" font-weight="600" text-anchor="end"
+            class="fill-teal-700 dark:fill-teal-300"
+            style="paint-order: stroke; stroke: rgba(255,255,255,0.85); stroke-width: 3px"
+          >预测 {{ formatBytes(trend.forecastPoints[trend.forecastPoints.length - 1].bytes) }}</text>
           <g v-for="(pt, i) in trend.points" :key="pt.date">
             <text
               v-if="trend.showValues || pt.bytes === trend.maxBytes || i === trend.points.length - 1"
@@ -1060,13 +1134,15 @@ watch(
         <div v-if="activeTrendPoint" class="mt-2 flex flex-wrap items-center gap-x-2 gap-y-0.5 rounded-2xl bg-teal-50/80 px-3.5 py-2.5 dark:bg-teal-500/10">
           <span class="text-sm font-semibold tabular-nums text-gray-800 dark:text-gray-100">{{ activeTrendPoint.label }}</span>
           <span class="text-base font-bold tabular-nums text-teal-700 dark:text-teal-300">{{ formatBytes(activeTrendPoint.bytes) }}</span>
-          <span v-if="trend.avgDaily > 0" class="text-xs tabular-nums" :class="activeTrendPoint.bytes > trend.avgDaily ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'">
+          <span v-if="activeTrendPoint.isForecast" class="text-xs font-medium text-teal-700 dark:text-teal-300">预测用量（近 7 天日均）</span>
+          <span v-else-if="trend.avgDaily > 0" class="text-xs tabular-nums" :class="activeTrendPoint.bytes > trend.avgDaily ? 'text-amber-600 dark:text-amber-400' : 'text-emerald-600 dark:text-emerald-400'">
             {{ activeTrendPoint.bytes >= trend.avgDaily ? '比日均高' : '比日均低' }} {{ formatBytes(Math.abs(activeTrendPoint.bytes - trend.avgDaily)) }}（{{ Math.abs(Math.round((activeTrendPoint.bytes / trend.avgDaily - 1) * 100)) }}%）
           </span>
-          <span v-if="activeTrendPoint.anomaly" class="text-xs font-medium text-amber-600 dark:text-amber-400">异常偏高</span>
-          <span v-if="activeTrendPoint.resets.length" class="text-xs font-medium text-sky-700 dark:text-sky-300">{{ activeTrendPoint.resets.join('、') }} 流量已重置</span>
+          <span v-if="!activeTrendPoint.isForecast && activeTrendPoint.anomaly" class="text-xs font-medium text-amber-600 dark:text-amber-400">异常偏高</span>
+          <span v-if="!activeTrendPoint.isForecast && activeTrendPoint.resets.length" class="text-xs font-medium text-sky-700 dark:text-sky-300">{{ activeTrendPoint.resets.join('、') }} 流量已重置</span>
           <span class="ml-auto text-[11px] text-gray-400">拖动折线切换日期</span>
         </div>
+        <p v-if="trend.forecastPoints.length" class="mt-1.5 text-[11px] text-gray-400">虚线为未来 7 天预测用量（按近 7 天日均），点虚线上的点可看预计值</p>
         <p v-if="trend.points.length && trend.estDate" class="mt-2 text-xs tabular-nums text-gray-400">
           近 7 天日均 {{ formatBytes(trend.avgDaily) }} · 剩余 {{ formatBytes(totalTraffic.remaining) }} · 预计 {{ trend.estDate }} 耗尽（约 {{ trend.estDays }} 天后）<span v-if="trend.points.some((pt) => pt.anomaly)"> · 橙色点为异常偏高</span>
         </p>
@@ -1138,48 +1214,54 @@ watch(
               </div>
             </div>
 
-            <!-- 24 小时用量：今日/昨日逐小时柱，点任意小时看数值 -->
-            <div v-if="hourlyUsage" class="mt-5 min-w-0 border-t border-gray-100 pt-4 dark:border-white/5">
+            <!-- 典型日用量曲线：近 7 天逐小时平均，替代原 24 小时图 -->
+            <div class="mt-5 min-w-0 border-t border-gray-100 pt-4 dark:border-white/5">
               <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-                <span class="text-sm font-semibold text-gray-700 dark:text-gray-200">24 小时用量</span>
-                <span class="flex items-center gap-1.5 text-[11px] text-gray-500 dark:text-gray-400">
-                  <span class="h-2 w-2 rounded-full bg-teal-600"></span>今日 {{ formatBytes(hourlyUsage.today.total) }}
-                </span>
-                <span class="flex items-center gap-1.5 text-[11px] text-gray-500 dark:text-gray-400">
-                  <span class="h-2 w-2 rounded-full bg-gray-300 dark:bg-gray-600"></span>昨日 {{ formatBytes(hourlyUsage.yesterday.total) }}
-                </span>
-                <span v-if="hourlyUsage.today.peakHour !== null" class="min-w-0 text-[11px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:ml-auto">
-                  今日峰值 {{ hourlyUsage.today.peakHour }} 时 · {{ formatBytes(hourlyUsage.today.peakBytes) }}
+                <span class="text-sm font-semibold text-gray-700 dark:text-gray-200">典型日用量曲线</span>
+                <span class="text-[11px] text-gray-500 dark:text-gray-400">近 7 天逐小时平均</span>
+                <span v-if="typicalChart && typicalChart.peakHour !== null" class="min-w-0 text-[11px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:ml-auto">
+                  通常 {{ typicalChart.peakHour }} 时最忙 · 平均 {{ formatBytes(typicalChart.peakAvgBytes) }}
                 </span>
               </div>
-              <div class="hourly-bars mt-3 flex h-28 w-full min-w-0 items-end gap-px sm:gap-[2px]" role="img" aria-label="今日与昨日 24 小时用量柱状图">
-                <button
-                  v-for="hour in 24"
-                  :key="hour - 1"
-                  class="flex h-full min-w-0 flex-1 items-end justify-center gap-[1px] rounded-sm"
-                  :class="activeHour === hour - 1 ? 'bg-teal-50 dark:bg-teal-500/10' : ''"
-                  :title="`${hour - 1} 时：今日 ${hourlyUsage.today.hours[hour - 1].hasData ? formatBytes(hourlyUsage.today.hours[hour - 1].bytes) : '未记录'} · 昨日 ${hourlyUsage.yesterday.hours[hour - 1].hasData ? formatBytes(hourlyUsage.yesterday.hours[hour - 1].bytes) : '未记录'}`"
-                  @click="selectedHour = hour - 1"
-                  @mouseenter="selectedHour = hour - 1"
+              <template v-if="typicalChart">
+                <svg
+                  viewBox="0 0 320 140"
+                  class="mx-auto mt-2 block w-full max-w-2xl touch-pan-y select-none"
+                  role="img" aria-label="典型日用量曲线"
+                  @pointerdown="onTypicalScrub"
+                  @pointermove="onTypicalScrub"
                 >
-                  <span
-                    class="min-w-0 flex-1 rounded-t-[2px] bg-teal-600 transition-all duration-500"
-                    :style="{ height: hourlyUsage.today.hours[hour - 1].hasData ? Math.max(2, (hourlyUsage.today.hours[hour - 1].bytes / hourlyMaxBytes) * 100) + '%' : '0%' }"
-                  ></span>
-                  <span
-                    class="min-w-0 flex-1 rounded-t-[2px] bg-gray-300 transition-all duration-500 dark:bg-gray-600"
-                    :style="{ height: hourlyUsage.yesterday.hours[hour - 1].hasData ? Math.max(2, (hourlyUsage.yesterday.hours[hour - 1].bytes / hourlyMaxBytes) * 100) + '%' : '0%' }"
-                  ></span>
-                </button>
-              </div>
-              <div class="mt-1 flex justify-between text-[10px] tabular-nums text-gray-400">
-                <span>0时</span><span>6时</span><span>12时</span><span>18时</span><span>23时</span>
-              </div>
-              <p v-if="activeHourDetail" class="mt-2 rounded-2xl bg-teal-50/80 px-3.5 py-2.5 text-sm tabular-nums text-gray-700 dark:bg-teal-500/10 dark:text-gray-200">
-                <span class="font-semibold">{{ activeHourDetail.hour }} 时</span>
-                · 今日 <span class="font-semibold text-teal-700 dark:text-teal-300">{{ activeHourDetail.today?.hasData ? formatBytes(activeHourDetail.today.bytes) : '未记录' }}</span>
-                · 昨日 {{ activeHourDetail.yesterday?.hasData ? formatBytes(activeHourDetail.yesterday.bytes) : '未记录' }}
-                <span class="ml-1 text-[11px] text-gray-400">点柱子切换小时</span>
+                  <line x1="6" x2="310" :y1="typicalChart.baseY" :y2="typicalChart.baseY" class="stroke-gray-200 dark:stroke-white/10" stroke-width="1" />
+                  <polygon :points="typicalChart.area" class="fill-teal-400/15 dark:fill-teal-500/10" />
+                  <polyline :points="typicalChart.polyline" fill="none" class="stroke-teal-600 dark:stroke-teal-400" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" />
+                  <line
+                    v-if="activeTypicalPoint"
+                    :x1="activeTypicalPoint.x" :x2="activeTypicalPoint.x"
+                    y1="10" :y2="typicalChart.baseY"
+                    stroke-dasharray="3 3" class="stroke-teal-500/50" stroke-width="1"
+                  />
+                  <circle
+                    v-if="activeTypicalPoint"
+                    :cx="activeTypicalPoint.x" :cy="activeTypicalPoint.y" r="4.5"
+                    class="fill-teal-600 dark:fill-teal-400" stroke="white" stroke-width="1.5"
+                  />
+                  <text
+                    v-for="(xl, i) in typicalChart.xLabels" :key="i"
+                    :x="xl.x" y="136" font-size="9"
+                    :text-anchor="i === 0 ? 'start' : i === typicalChart.xLabels.length - 1 ? 'end' : 'middle'"
+                    class="fill-gray-400"
+                  >{{ xl.label }}</text>
+                </svg>
+                <p v-if="activeTypicalPoint" class="mt-1 rounded-2xl bg-teal-50/80 px-3.5 py-2.5 text-sm tabular-nums text-gray-700 dark:bg-teal-500/10 dark:text-gray-200">
+                  <span class="font-semibold">{{ activeTypicalPoint.hour }} 时</span>
+                  · 平均 <span class="font-semibold text-teal-700 dark:text-teal-300">{{ activeTypicalPoint.hasData ? formatBytes(activeTypicalPoint.avgBytes) : '未记录' }}</span>
+                  <span v-if="activeTypicalPoint.hasData" class="text-xs text-gray-400">（样本 {{ activeTypicalPoint.sampleDays }} 天）</span>
+                  <span class="ml-1 text-[11px] text-gray-400">拖动曲线切换小时</span>
+                </p>
+                <p class="mt-2 text-[11px] tabular-nums text-gray-400">样本 {{ typicalChart.sampleDays }} 天 · 只按有记录的小时平均，缺记录不猜测</p>
+              </template>
+              <p v-else class="mt-3 rounded-2xl bg-teal-50/80 px-3.5 py-2.5 text-sm leading-relaxed text-teal-800 dark:bg-teal-500/10 dark:text-teal-200">
+                数据积累中：攒够两天的小时记录后，这里会显示近 7 天逐小时平均曲线。
               </p>
             </div>
 
@@ -1217,12 +1299,12 @@ watch(
             </div>
             <div class="col-span-2 min-w-0 rounded-2xl bg-teal-50/80 px-3 py-3 dark:bg-teal-500/10 sm:col-span-1">
               <p class="whitespace-nowrap text-[11px] text-gray-400">今日峰值小时</p>
-              <template v-if="hourlyUsage?.today?.peakHour !== null && hourlyUsage?.today?.peakHour !== undefined">
+              <template v-if="todayPeak?.peakHour !== null && todayPeak?.peakHour !== undefined">
                 <p class="mt-1 text-[15px] font-bold leading-snug tabular-nums tracking-tight text-teal-700 dark:text-teal-300 sm:text-xl">
-                  {{ hourlyUsage.today.peakHour }} 时
+                  {{ todayPeak.peakHour }} 时
                 </p>
                 <p class="mt-1 text-[11px] tabular-nums leading-relaxed text-gray-400">
-                  用了 {{ formatBytes(hourlyUsage.today.peakBytes) }}
+                  用了 {{ formatBytes(todayPeak.peakBytes) }}
                 </p>
               </template>
               <template v-else>
@@ -1324,12 +1406,15 @@ watch(
                     class="flex h-5 w-5 shrink-0 translate-y-0.5 items-center justify-center rounded-full text-[11px] tabular-nums"
                     :class="row.rank === 1 ? 'bg-teal-600 font-semibold text-white' : 'bg-gray-100 text-gray-400 dark:bg-gray-800'"
                   >{{ row.rank }}</span>
-                  <span class="min-w-0 flex-1 truncate text-sm text-gray-700 dark:text-gray-200" :title="row.name">{{ row.name }}</span>
+                  <span class="flex min-w-0 flex-1 items-center gap-1.5 text-sm text-gray-700 dark:text-gray-200">
+                    <span v-if="getSubColor(row.id)" class="h-2 w-2 shrink-0 rounded-full" :style="{ background: getSubColor(row.id) }"></span>
+                    <span class="min-w-0 truncate" :title="row.name">{{ row.name }}</span>
+                  </span>
                   <span class="shrink-0 tabular-nums text-gray-900 dark:text-white" :class="row.rank === 1 ? 'text-base font-medium' : 'text-sm'">{{ formatBytes(row.bytes) }}</span>
                   <span class="w-10 shrink-0 text-right text-xs tabular-nums text-gray-400">{{ row.share }}%</span>
                 </div>
                 <div class="ml-[30px] mt-2 h-2 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
-                  <div class="h-full rounded-full transition-all duration-500" :class="row.rank === 1 ? 'bg-teal-500' : 'bg-emerald-400/70'" :style="{ width: row.width + '%' }"></div>
+                  <div class="h-full rounded-full transition-all duration-500" :class="getSubColor(row.id) ? '' : row.rank === 1 ? 'bg-teal-500' : 'bg-emerald-400/70'" :style="{ width: row.width + '%', backgroundColor: getSubColor(row.id) || undefined }"></div>
                 </div>
               </div>
             </div>
@@ -1429,16 +1514,11 @@ watch(
   gap: 1rem;
   align-items: stretch;
   /* 手机端单列必须限定为 minmax(0,1fr)，否则隐式列按内容最大宽度
-     撑开，时段/24 小时等宽内容会把整卡撑出屏幕右侧被裁 */
+     撑开，时段等宽内容会把整卡撑出屏幕右侧被裁 */
   grid-template-columns: minmax(0, 1fr);
 }
 .dashboard-grid > div {
   min-width: 0;
-}
-/* 24 小时柱按钮：覆盖全局移动端 button 最小点击区，避免 24 个按钮撑宽 */
-.hourly-bars > button {
-  min-width: 0;
-  padding: 0;
 }
 @media (min-width: 768px) {
   .dashboard-grid {

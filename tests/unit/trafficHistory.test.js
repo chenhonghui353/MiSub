@@ -134,7 +134,7 @@ describe('traffic period usage', () => {
     expect(trimHourlyTrafficEntries(entries, now).map((entry) => entry.totalUsed)).toEqual([2, 3]);
   });
 
-  it('allocates hourly buckets for today and yesterday across midnight', () => {
+  it('averages typical-day hours over last 7 days across midnight', () => {
     const entries = [
       { ts: beijingTimestamp('2026-12-26', 22, 10), totalUsed: 0 },
       { ts: beijingTimestamp('2026-12-26', 23, 10), totalUsed: 600 },
@@ -145,28 +145,36 @@ describe('traffic period usage', () => {
     ];
 
     const result = aggregatePeriodUsage(entries, beijingTimestamp('2026-12-27', 3));
-    const { today, yesterday } = result.hourly;
+    const { typicalDay, todayPeak } = result;
 
-    expect(today.date).toBe('2026-12-27');
-    expect(yesterday.date).toBe('2026-12-26');
-    expect(today.hours).toHaveLength(24);
-    expect(yesterday.hours[22].bytes).toBe(500);
-    expect(yesterday.hours[23].bytes).toBe(1100);
-    expect(today.hours[0].bytes).toBe(700); // 跨午夜段 200 + 00:10–01:00 的 500
-    expect(today.hours[1].bytes).toBe(100);
-    expect(today.hours[2].bytes).toBe(0);
-    expect(today.hours[2].hasData).toBe(true);
-    expect(today.hours[5].hasData).toBe(false);
-    expect(today.total).toBe(800);
-    expect(yesterday.total).toBe(1600);
-    expect(today.peakHour).toBe(0);
-    expect(yesterday.peakHour).toBe(23);
-    // 与时段统计口径一致：今日总量相同
-    const todayRange = result.ranges.find((range) => range.key === 'today');
-    expect(todayRange.total).toBe(today.total);
+    expect(result.hourly).toBeUndefined(); // 24 小时图已去掉，不再返回逐日小时柱
+    expect(typicalDay.hours).toHaveLength(24);
+    expect(typicalDay.sampleDays).toBe(2);
+    expect(typicalDay.hours[22]).toMatchObject({ avgBytes: 600, sampleDays: 1, hasData: true });
+    expect(typicalDay.hours[23]).toMatchObject({ avgBytes: 1100, sampleDays: 1 });
+    expect(typicalDay.hours[0]).toMatchObject({ avgBytes: 700, sampleDays: 1 });
+    expect(typicalDay.hours[1].avgBytes).toBe(100);
+    expect(typicalDay.hours[5].hasData).toBe(false);
+    expect(typicalDay.peakHour).toBe(23);
+    expect(todayPeak).toEqual({ date: '2026-12-27', peakHour: 0, peakBytes: 700 });
   });
 
-  it('skips hourly allocation for gaps over 4h and resets', () => {
+  it('averages the same hour across multiple days, missing hours excluded', () => {
+    const entries = [];
+    // 3 天里 20 时分别用 600 / 1200 / 无记录，平均只按有记录的 2 天算
+    let total = 0;
+    for (const [date, bytes] of [['2026-12-25', 600], ['2026-12-26', 1200]]) {
+      entries.push({ ts: beijingTimestamp(date, 20, 0), totalUsed: total });
+      total += bytes;
+      entries.push({ ts: beijingTimestamp(date, 21, 0), totalUsed: total });
+    }
+    const result = aggregatePeriodUsage(entries, beijingTimestamp('2026-12-27', 12));
+    expect(result.typicalDay.hours[20]).toMatchObject({ avgBytes: 900, sampleDays: 2, hasData: true });
+    expect(result.typicalDay.sampleDays).toBe(2);
+    expect(result.typicalDay.peakHour).toBe(20);
+  });
+
+  it('skips typical-day allocation for gaps over 4h and resets', () => {
     const entries = [
       { ts: beijingTimestamp('2026-12-27', 1, 10), totalUsed: 1000 },
       // 间隔 6 小时 > 4 小时：不猜测分配
@@ -178,15 +186,11 @@ describe('traffic period usage', () => {
     ];
 
     const result = aggregatePeriodUsage(entries, beijingTimestamp('2026-12-27', 11));
-    const { today } = result.hourly;
-
-    expect(today.hours[3].hasData).toBe(false);
-    expect(today.hours[7].bytes).toBe(500);
-    expect(today.hours[8].bytes).toBe(100);
-    expect(today.hours[8].hasData).toBe(true);
-    expect(today.hours[9].bytes).toBe(250);
-    expect(today.total).toBe(900);
-    expect(today.peakHour).toBe(7);
+    expect(result.typicalDay.hours[3].hasData).toBe(false);
+    expect(result.typicalDay.hours[7].avgBytes).toBe(600); // 50 分钟记录 500，折算整小时平均
+    expect(result.typicalDay.hours[9].avgBytes).toBe(300);
+    expect(result.todayPeak.peakHour).toBe(7);
+    expect(result.todayPeak.peakBytes).toBe(500);
   });
 
   it('computes last 1h/3h usage rates from hourly intervals', () => {

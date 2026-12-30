@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue';
 import { isLocalReportSubscription } from '../../lib/subscription-source.js';
 import { computeForecastInterval } from '../../lib/forecastInterval.js';
+import { SUB_COLOR_PALETTE, getSubColor, setSubColor, resetSubColor } from '../../lib/subColors.js';
 
 const props = defineProps({
   misub: {
@@ -16,6 +17,7 @@ const props = defineProps({
 const emit = defineEmits(['delete', 'change', 'update', 'edit', 'preview']);
 
 const showDetail = ref(false);
+const customColor = computed(() => getSubColor(props.misub));
 const isLocalReport = computed(() => isLocalReportSubscription(props.misub));
 const localReportStatus = computed(() => {
   if (!isLocalReport.value) return '';
@@ -191,8 +193,9 @@ const regionRows = computed(() => {
     <!-- 名称 + 使用率 -->
     <div class="flex items-start justify-between gap-3">
       <div class="min-w-0">
-        <p class="truncate text-[15px] font-semibold text-gray-800 dark:text-gray-100 sm:text-base" :title="misub.name || '未命名订阅'">
-          {{ misub.name || '未命名订阅' }}
+        <p class="flex items-center gap-1.5 text-[15px] font-semibold text-gray-800 dark:text-gray-100 sm:text-base" :title="misub.name || '未命名订阅'">
+          <span v-if="customColor" class="h-2.5 w-2.5 shrink-0 rounded-full" :style="{ background: customColor }"></span>
+          <span class="min-w-0 truncate">{{ misub.name || '未命名订阅' }}</span>
         </p>
         <p v-if="isLocalReport" class="mt-0.5 truncate text-[11px] font-medium text-teal-700 dark:text-teal-300">
           本地上报 · {{ localReportStatus }}
@@ -230,8 +233,8 @@ const regionRows = computed(() => {
       <div class="h-2 overflow-hidden rounded-full bg-emerald-100 dark:bg-emerald-500/15" :class="compact ? 'mt-2.5' : 'mt-4'">
         <div
           class="h-full rounded-full transition-all duration-500"
-          :class="trafficInfo.percentage >= 95 ? 'bg-red-500' : trafficInfo.percentage >= 80 ? 'bg-amber-500' : 'bg-emerald-500'"
-          :style="{ width: Math.max(trafficInfo.percentage, 1) + '%' }"
+          :class="customColor ? '' : trafficInfo.percentage >= 95 ? 'bg-red-500' : trafficInfo.percentage >= 80 ? 'bg-amber-500' : 'bg-emerald-500'"
+          :style="{ width: Math.max(trafficInfo.percentage, 1) + '%', backgroundColor: customColor || undefined }"
         ></div>
       </div>
       <p class="tabular-nums" :class="compact ? 'mt-2 text-[13px]' : 'mt-3 text-sm'"><span class="text-gray-500 dark:text-gray-400">剩余流量</span> <span class="font-semibold text-emerald-700 dark:text-emerald-300">{{ trafficInfo.remaining }}</span></p>
@@ -255,9 +258,9 @@ const regionRows = computed(() => {
         </span>
       </span>
       <svg v-if="spark" viewBox="0 0 100 28" preserveAspectRatio="none" class="min-w-0 flex-1" :class="compact ? 'h-5' : 'h-7'">
-        <path v-if="!spark.single" :d="spark.area" class="fill-emerald-500/15" />
-        <polyline v-if="!spark.single" :points="spark.points" fill="none" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" class="stroke-emerald-500" vector-effect="non-scaling-stroke" />
-        <circle :cx="spark.last[0]" :cy="spark.last[1]" r="2.2" class="fill-emerald-500" />
+        <path v-if="!spark.single" :d="spark.area" :class="customColor ? '' : 'fill-emerald-500/15'" :style="customColor ? { fill: customColor, opacity: 0.15 } : undefined" />
+        <polyline v-if="!spark.single" :points="spark.points" fill="none" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" :class="customColor ? '' : 'stroke-emerald-500'" :style="customColor ? { stroke: customColor } : undefined" vector-effect="non-scaling-stroke" />
+        <circle :cx="spark.last[0]" :cy="spark.last[1]" r="2.2" :class="customColor ? '' : 'fill-emerald-500'" :style="customColor ? { fill: customColor } : undefined" />
       </svg>
       <span v-else class="min-w-0 flex-1 border-t border-dashed border-gray-200 dark:border-white/10"></span>
       <svg xmlns="http://www.w3.org/2000/svg" class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300" :class="{ 'rotate-180': showDetail }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
@@ -267,6 +270,25 @@ const regionRows = computed(() => {
 
     <!-- 单机场详情 -->
     <div v-if="showDetail" class="mt-3 space-y-4 rounded-2xl px-3 py-3 ring-1 ring-gray-100 dark:ring-white/5">
+      <div>
+        <p class="mb-2 text-xs font-medium text-gray-500 dark:text-gray-400">专属颜色<span class="ml-1 font-normal text-gray-400">卡片、排行与分线同色，存本机</span></p>
+        <div class="flex flex-wrap items-center gap-2">
+          <button
+            v-for="color in SUB_COLOR_PALETTE"
+            :key="color.key"
+            class="h-7 w-7 shrink-0 rounded-full transition-transform hover:scale-110"
+            :class="customColor === color.value ? 'ring-2 ring-gray-400 ring-offset-2 dark:ring-offset-gray-900' : ''"
+            :style="{ background: color.value }"
+            :title="color.label"
+            :aria-label="`设为${color.label}`"
+            @click="setSubColor(misub, color.value)"
+          ></button>
+          <button
+            class="rounded-full bg-gray-100 px-3 py-1.5 text-xs text-gray-500 transition-colors hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-400"
+            @click="resetSubColor(misub)"
+          >恢复默认</button>
+        </div>
+      </div>
       <div>
         <p class="mb-2 text-xs font-medium text-gray-500 dark:text-gray-400">每日用量</p>
         <div v-if="recentDaily.length" class="space-y-1.5">
