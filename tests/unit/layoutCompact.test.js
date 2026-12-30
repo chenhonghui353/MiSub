@@ -39,6 +39,20 @@ describe('compact layout (首屏压缩 / 工具栏两行)', () => {
     expect(customBtn).toBeTruthy();
   });
 
+  it('forecast shows years instead of huge day counts', () => {
+    const bigSub = { ...sub, userInfo: { upload: 0, download: 10 * GB, total: 10000 * GB } };
+    const history = Array.from({ length: 9 }, (_, i) => ({
+      date: `2026-12-${22 + i}`,
+      totalUsed: (i + 1) * GB,
+      subs: { a: { name: '机场A', used: (i + 1) * GB, total: 10000 * GB } },
+    }));
+    const wrapper = mount(Overview, {
+      props: { subscriptions: [bigSub], history, periodUsage: null },
+    });
+    expect(wrapper.text()).toContain('约 27 年');
+    expect(wrapper.text()).not.toContain('9990 天');
+  });
+
   it('subscription toolbar puts add on row one and sort/page-size on row two', () => {
     const wrapper = mount(SubscriptionPanel, {
       props: {

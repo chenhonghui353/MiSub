@@ -1,5 +1,5 @@
 <script setup>
-import { computed, onUnmounted, ref, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue';
 import {
   ANOMALY_THRESHOLDS,
   computeAnomalyDates,
@@ -31,6 +31,14 @@ const formatBytes = (bytes) => {
   let value = bytes / 1024 ** i;
   if (value >= 999.9995 && i < units.length - 1) { value /= 1024; i += 1; }
   return i === 0 ? `${Math.round(value)} B` : `${value.toFixed(3)} ${units[i]}`;
+};
+
+// 预计可用时长：一年以内报天数，超过一年报年数，避免 23290 天这种没意义的大数字
+const formatEstDays = (days) => {
+  if (days === null || days === undefined) return '';
+  if (days < 365) return `${days} 天`;
+  const years = days / 365;
+  return years < 10 ? `约 ${years.toFixed(1)} 年` : `约 ${Math.round(years)} 年`;
 };
 
 // 预计耗尽日期：完整年月日，如 2027年1月15日（超过 100 年不再给具体日期）
@@ -732,6 +740,48 @@ const resetLayout = () => {
 };
 const remainingFirst = computed(() => layout.value.trafficFirst === 'remaining');
 
+// 仪表盘双列瀑布流排版：按每个部件的实际高度分配行跨度，
+// 矮卡片下面不再留一整行空白（普通 grid 行高由最高的那张决定）
+const dashboardGridRef = ref(null);
+let masonryObserver = null;
+let masonryQueued = false;
+const layoutMasonry = () => {
+  masonryQueued = false;
+  const grid = dashboardGridRef.value;
+  if (!grid || typeof window === 'undefined') return;
+  const enabled = isDashboard.value && window.innerWidth >= 768;
+  for (const child of grid.children) {
+    if (!enabled || child.offsetParent === null) {
+      if (child.style.gridRowEnd) child.style.gridRowEnd = '';
+      continue;
+    }
+    const h = child.getBoundingClientRect().height;
+    if (!h) continue;
+    // 行高 8px + 间距 16px 为一个单位
+    const span = Math.max(1, Math.ceil((h + 16) / 24));
+    const value = `span ${span}`;
+    if (child.style.gridRowEnd !== value) child.style.gridRowEnd = value;
+  }
+};
+const queueMasonry = () => {
+  if (masonryQueued) return;
+  masonryQueued = true;
+  requestAnimationFrame(layoutMasonry);
+};
+onMounted(() => {
+  queueMasonry();
+  window.addEventListener('resize', queueMasonry);
+  if (typeof ResizeObserver !== 'undefined' && dashboardGridRef.value) {
+    masonryObserver = new ResizeObserver(queueMasonry);
+    for (const child of dashboardGridRef.value.children) masonryObserver.observe(child);
+  }
+});
+onUnmounted(() => {
+  window.removeEventListener('resize', queueMasonry);
+  masonryObserver?.disconnect();
+});
+watch([isDashboard, layout], () => nextTick(queueMasonry));
+
 const sectionSummaries = computed(() => ({
   usage: usageBars.value.length ? `最高 ${Math.max(...usageBars.value.map((x) => x.traffic.percent)).toFixed(0)}%` : '',
   trend: trend.value.avgDaily > 0
@@ -945,7 +995,7 @@ watch(
     </div>
 
     <!-- 二级内容：折叠展示，默认收起（顺序/隐藏按布局设置） -->
-    <div v-show="visibleSectionCount > 0" :class="isDashboard ? 'dashboard-grid' : 'flex flex-col overflow-hidden rounded-3xl bg-white/90 shadow-sm ring-1 ring-black/5 dark:bg-gray-900/70 dark:ring-white/5'">
+    <div ref="dashboardGridRef" v-show="visibleSectionCount > 0" :class="isDashboard ? 'dashboard-grid' : 'flex flex-col overflow-hidden rounded-3xl bg-white/90 shadow-sm ring-1 ring-black/5 dark:bg-gray-900/70 dark:ring-white/5'">
       <div v-show="!isSectionHidden('usage')" :style="{ order: sectionOrderIndex('usage') }" class="section-wide border-t border-gray-100 first:border-t-0 dark:border-white/5">
         <button class="flex w-full items-center gap-2 px-4 py-3 text-left sm:gap-3 sm:px-5 sm:py-3.5" @click="toggleSection('usage')">
           <span class="shrink-0 whitespace-nowrap text-[15px] font-semibold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">各订阅流量使用率</span>
@@ -1077,7 +1127,7 @@ watch(
           >预测 {{ formatBytes(trend.forecastPoints[trend.forecastPoints.length - 1].bytes) }}</text>
           <g v-for="(pt, i) in trend.points" :key="pt.date">
             <text
-              v-if="trend.showValues || pt.bytes === trend.maxBytes || i === trend.points.length - 1"
+              v-if="pt.bytes === trend.maxBytes || i === trend.points.length - 1"
               :x="pt.x" :y="pt.y - 9"
               font-size="10.5" font-weight="600" text-anchor="middle"
               class="fill-gray-700 dark:fill-gray-200"
@@ -1141,7 +1191,7 @@ watch(
         </div>
         <p v-if="trend.forecastPoints.length" class="mt-1.5 text-[11px] text-gray-400">虚线为未来 7 天预测用量（按近 7 天日均），点虚线上的点可看预计值</p>
         <p v-if="trend.points.length && trend.estDate" class="mt-2 text-xs tabular-nums text-gray-400">
-          近 7 天日均 {{ formatBytes(trend.avgDaily) }} · 剩余 {{ formatBytes(totalTraffic.remaining) }} · 预计 {{ trend.estDate }} 耗尽（约 {{ trend.estDays }} 天后）<span v-if="trend.points.some((pt) => pt.anomaly)"> · 橙色点为异常偏高</span>
+          近 7 天日均 {{ formatBytes(trend.avgDaily) }} · 剩余 {{ formatBytes(totalTraffic.remaining) }} · 预计 {{ trend.estDate }} 耗尽（{{ formatEstDays(trend.estDays) }}后）<span v-if="trend.points.some((pt) => pt.anomaly)"> · 橙色点为异常偏高</span>
         </p>
         <p v-if="!trend.points.length" class="mt-4 text-sm leading-relaxed text-gray-400">
           趋势数据记录中（已记录 {{ trend.recordedDays }} 天）。每天自动记一条，明天起这里会显示每日用量折线图和剩余可用天数估算。
@@ -1282,7 +1332,7 @@ watch(
             <div v-for="card in rateCards" :key="card.key" class="min-w-0 rounded-2xl bg-gray-50 px-3 py-3 dark:bg-white/5">
               <p class="whitespace-nowrap text-[11px] text-gray-400">{{ card.label }}平均</p>
               <template v-if="card.rate">
-                <p class="mt-1 text-[15px] font-bold leading-snug tabular-nums tracking-tight text-gray-900 dark:text-white sm:text-xl">
+                <p class="mt-1 whitespace-nowrap text-sm font-bold leading-snug tabular-nums tracking-tight text-gray-900 dark:text-white sm:text-lg">
                   {{ formatBytes(card.rate.bytesPerHour) }}<span class="whitespace-nowrap text-xs font-medium text-gray-400">/小时</span>
                 </p>
                 <p class="mt-1 text-[11px] tabular-nums leading-relaxed text-gray-400">
@@ -1297,7 +1347,7 @@ watch(
             <div class="col-span-2 min-w-0 rounded-2xl bg-teal-50/80 px-3 py-3 dark:bg-teal-500/10 sm:col-span-1">
               <p class="whitespace-nowrap text-[11px] text-gray-400">今日峰值小时</p>
               <template v-if="todayPeak?.peakHour !== null && todayPeak?.peakHour !== undefined">
-                <p class="mt-1 text-[15px] font-bold leading-snug tabular-nums tracking-tight text-teal-700 dark:text-teal-300 sm:text-xl">
+                <p class="mt-1 whitespace-nowrap text-sm font-bold leading-snug tabular-nums tracking-tight text-teal-700 dark:text-teal-300 sm:text-lg">
                   {{ todayPeak.peakHour }} 时
                 </p>
                 <p class="mt-1 text-[11px] tabular-nums leading-relaxed text-gray-400">
@@ -1395,7 +1445,7 @@ watch(
               <div
                 v-for="row in activeRanking.rows"
                 :key="row.id"
-                class="rounded-2xl px-3 py-2.5"
+                class="rounded-2xl px-3 py-2"
                 :class="row.rank === 1 ? 'bg-teal-50/80 dark:bg-teal-500/10' : ''"
               >
                 <div class="flex items-baseline gap-2.5">
@@ -1426,12 +1476,12 @@ watch(
           <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.heatmap }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
         </button>
         <div v-show="isDashboard || openSections.heatmap" class="px-4 pb-4 sm:px-5">
-          <div class="flex gap-1.5 overflow-x-auto pb-1">
+          <div class="flex justify-center gap-1.5 overflow-x-auto pb-1">
             <div v-for="(week, wi) in heatmap.weeks" :key="wi" class="flex shrink-0 flex-col gap-1.5">
               <div
                 v-for="cell in week"
                 :key="cell.key"
-                class="h-4 w-4 rounded-[5px]"
+                class="h-[18px] w-[18px] rounded-[5px]"
                 :class="[
                   cell.future ? 'bg-transparent' :
                   cell.level === -1 ? 'bg-gray-100 dark:bg-gray-800/60' :
@@ -1478,10 +1528,10 @@ watch(
                   v-if="row.estDays !== null"
                   class="shrink-0 tabular-nums leading-none"
                   :class="row.estDays <= 3 ? 'text-red-500' : row.estDays <= 7 ? 'text-amber-600 dark:text-amber-400' : row.estDays <= 30 ? 'text-teal-600 dark:text-teal-400' : 'text-emerald-600 dark:text-emerald-400'"
-                ><span class="text-xl font-bold">{{ row.estDays }}</span> <span class="text-xs font-medium">天</span></span>
+                ><span class="text-lg font-bold">{{ formatEstDays(row.estDays) }}</span></span>
                 <span v-else class="shrink-0 text-sm text-gray-400">{{ row.note || '近期无用量' }}</span>
               </div>
-              <div v-if="row.estDays !== null" class="mt-2 h-1.5 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
+              <div v-if="row.estDays !== null" class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
                 <div
                   class="h-full rounded-full transition-all duration-500"
                   :class="row.estDays <= 3 ? 'bg-red-500' : row.estDays <= 7 ? 'bg-amber-500' : row.estDays <= 30 ? 'bg-teal-500' : 'bg-emerald-500'"
@@ -1521,6 +1571,9 @@ watch(
   .dashboard-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 1rem;
+    /* 瀑布流：8px 小行高 + JS 按实际高度给每张卡分配行跨度 */
+    grid-auto-rows: 8px;
+    grid-auto-flow: dense;
   }
   .dashboard-grid > .section-wide {
     grid-column: 1 / -1;
