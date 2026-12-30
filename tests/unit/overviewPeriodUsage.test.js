@@ -105,6 +105,17 @@ describe('Overview period usage', () => {
     expect(wrapper.text()).toContain('20 时');
     const hourButtons = wrapper.findAll('button').filter((button) => button.attributes('title')?.includes('时：今日'));
     expect(hourButtons).toHaveLength(24);
+    // 手机端不溢出：24 组柱容器与按钮都可收缩，范围切换按钮等分宽度
+    const bars = wrapper.find('.hourly-bars');
+    expect(bars.classes()).toContain('w-full');
+    expect(bars.classes()).toContain('min-w-0');
+    for (const button of hourButtons) {
+      expect(button.classes()).toContain('min-w-0');
+      expect(button.classes()).toContain('flex-1');
+    }
+    const rangeButton = wrapper.findAll('button').find((button) => button.text() === '今日');
+    expect(rangeButton.classes()).toContain('min-w-0');
+    expect(rangeButton.classes()).toContain('flex-1');
     await hourButtons[21].trigger('click');
     expect(wrapper.text()).toContain('21 时');
     expect(wrapper.text()).toContain('3.000 GB');

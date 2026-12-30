@@ -743,7 +743,7 @@ watch(
       <p v-if="updatedText" class="shrink-0 text-xs tabular-nums text-gray-500 dark:text-gray-400">{{ updatedText }}</p>
     </div>
 
-    <div :class="isDashboard ? 'grid gap-4 lg:grid-cols-3' : 'space-y-4 sm:space-y-5'">
+    <div :class="isDashboard ? 'grid grid-cols-1 gap-4 lg:grid-cols-3' : 'space-y-4 sm:space-y-5'">
     <!-- 总流量：大数字 + 细进度条，一眼看清 -->
     <div class="relative overflow-hidden rounded-3xl bg-white/90 shadow-sm dark:bg-gray-900/70 ring-1 ring-black/5 dark:ring-white/5 px-5 py-5 sm:px-6" :class="isDashboard ? 'lg:col-span-2' : ''">
       <div class="absolute inset-x-0 top-0 h-[3px] bg-teal-500/70"></div>
@@ -1077,17 +1077,17 @@ watch(
       </div>
       <div v-show="!isSectionHidden('periods')" :style="{ order: sectionOrderIndex('periods') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
         <button class="flex w-full items-center gap-3 px-5 py-4 text-left sm:px-6" @click="toggleSection('periods')">
-          <span class="text-[15px] font-semibold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">时段流量消耗</span>
-          <span class="ml-auto truncate text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.periods }}</span>
+          <span class="shrink-0 text-[15px] font-semibold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">时段流量消耗</span>
+          <span class="ml-auto min-w-0 truncate text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.periods }}</span>
           <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.periods }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
         </button>
-        <div v-show="isDashboard || openSections.periods" class="px-5 pb-5 sm:px-6">
+        <div v-show="isDashboard || openSections.periods" class="min-w-0 px-4 pb-5 sm:px-6">
           <template v-if="activePeriod">
-            <div class="inline-flex max-w-full overflow-x-auto rounded-full bg-gray-100 p-0.5 dark:bg-gray-800">
+            <div class="flex w-full max-w-full rounded-full bg-gray-100 p-0.5 dark:bg-gray-800 sm:inline-flex sm:w-auto">
               <button
                 v-for="range in periodUsage.ranges"
                 :key="range.key"
-                class="shrink-0 rounded-full px-3.5 py-1 text-xs transition-colors"
+                class="min-w-0 flex-1 rounded-full px-1.5 py-1 text-xs transition-colors sm:flex-none sm:px-3.5"
                 :class="periodRange === range.key ? 'bg-white font-medium text-gray-800 shadow-sm dark:bg-gray-700 dark:text-white' : 'text-gray-500 dark:text-gray-400'"
                 :aria-pressed="periodRange === range.key"
                 @click="setPeriodRange(range.key)"
@@ -1109,10 +1109,10 @@ watch(
             </p>
 
             <div class="mt-4 space-y-3.5">
-              <div v-for="bucket in activePeriod.buckets" :key="bucket.key">
-                <div class="flex items-baseline gap-2">
-                  <span class="text-sm font-semibold text-gray-700 dark:text-gray-200">{{ bucket.label }}</span>
-                  <span class="text-[11px] tabular-nums text-gray-400">{{ bucket.range }}</span>
+              <div v-for="bucket in activePeriod.buckets" :key="bucket.key" class="min-w-0">
+                <div class="flex min-w-0 flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                  <span class="shrink-0 text-sm font-semibold text-gray-700 dark:text-gray-200">{{ bucket.label }}</span>
+                  <span class="min-w-0 text-[11px] tabular-nums text-gray-400">{{ bucket.range }}</span>
                   <span v-if="bucket.hasData" class="ml-auto shrink-0 text-sm font-semibold tabular-nums text-gray-800 dark:text-gray-100">
                     {{ formatBytes(bucket.bytes) }}
                     <span class="ml-1 text-xs font-medium text-gray-400">{{ bucket.share.toFixed(1) }}%</span>
@@ -1139,8 +1139,8 @@ watch(
             </div>
 
             <!-- 24 小时用量：今日/昨日逐小时柱，点任意小时看数值 -->
-            <div v-if="hourlyUsage" class="mt-5 border-t border-gray-100 pt-4 dark:border-white/5">
-              <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <div v-if="hourlyUsage" class="mt-5 min-w-0 border-t border-gray-100 pt-4 dark:border-white/5">
+              <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
                 <span class="text-sm font-semibold text-gray-700 dark:text-gray-200">24 小时用量</span>
                 <span class="flex items-center gap-1.5 text-[11px] text-gray-500 dark:text-gray-400">
                   <span class="h-2 w-2 rounded-full bg-teal-600"></span>今日 {{ formatBytes(hourlyUsage.today.total) }}
@@ -1148,11 +1148,11 @@ watch(
                 <span class="flex items-center gap-1.5 text-[11px] text-gray-500 dark:text-gray-400">
                   <span class="h-2 w-2 rounded-full bg-gray-300 dark:bg-gray-600"></span>昨日 {{ formatBytes(hourlyUsage.yesterday.total) }}
                 </span>
-                <span v-if="hourlyUsage.today.peakHour !== null" class="ml-auto text-[11px] font-medium tabular-nums text-teal-700 dark:text-teal-300">
+                <span v-if="hourlyUsage.today.peakHour !== null" class="min-w-0 text-[11px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:ml-auto">
                   今日峰值 {{ hourlyUsage.today.peakHour }} 时 · {{ formatBytes(hourlyUsage.today.peakBytes) }}
                 </span>
               </div>
-              <div class="mt-3 flex h-28 items-end gap-[2px]" role="img" aria-label="今日与昨日 24 小时用量柱状图">
+              <div class="hourly-bars mt-3 flex h-28 w-full min-w-0 items-end gap-px sm:gap-[2px]" role="img" aria-label="今日与昨日 24 小时用量柱状图">
                 <button
                   v-for="hour in 24"
                   :key="hour - 1"
@@ -1163,11 +1163,11 @@ watch(
                   @mouseenter="selectedHour = hour - 1"
                 >
                   <span
-                    class="w-[42%] rounded-t-[2px] bg-teal-600 transition-all duration-500"
+                    class="min-w-0 flex-1 rounded-t-[2px] bg-teal-600 transition-all duration-500"
                     :style="{ height: hourlyUsage.today.hours[hour - 1].hasData ? Math.max(2, (hourlyUsage.today.hours[hour - 1].bytes / hourlyMaxBytes) * 100) + '%' : '0%' }"
                   ></span>
                   <span
-                    class="w-[42%] rounded-t-[2px] bg-gray-300 transition-all duration-500 dark:bg-gray-600"
+                    class="min-w-0 flex-1 rounded-t-[2px] bg-gray-300 transition-all duration-500 dark:bg-gray-600"
                     :style="{ height: hourlyUsage.yesterday.hours[hour - 1].hasData ? Math.max(2, (hourlyUsage.yesterday.hours[hour - 1].bytes / hourlyMaxBytes) * 100) + '%' : '0%' }"
                   ></span>
                 </button>
@@ -1428,6 +1428,17 @@ watch(
   display: grid;
   gap: 1rem;
   align-items: stretch;
+  /* 手机端单列必须限定为 minmax(0,1fr)，否则隐式列按内容最大宽度
+     撑开，时段/24 小时等宽内容会把整卡撑出屏幕右侧被裁 */
+  grid-template-columns: minmax(0, 1fr);
+}
+.dashboard-grid > div {
+  min-width: 0;
+}
+/* 24 小时柱按钮：覆盖全局移动端 button 最小点击区，避免 24 个按钮撑宽 */
+.hourly-bars > button {
+  min-width: 0;
+  padding: 0;
 }
 @media (min-width: 768px) {
   .dashboard-grid {
