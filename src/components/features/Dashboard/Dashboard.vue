@@ -215,8 +215,8 @@ let foregroundRefreshTimer = null;
 
 onMounted(() => {
   lastDataFetchAt = Date.now();
-  // 页面开着时每 20 分钟自动重新读后台数据，与本地上报同节奏
-  foregroundRefreshTimer = setInterval(refreshDataWhenVisible, 20 * 60 * 1000);
+  // 页面开着时每 25 分钟自动重新读后台数据
+  foregroundRefreshTimer = setInterval(refreshDataWhenVisible, 25 * 60 * 1000);
   initializeState();
   window.addEventListener('beforeunload', handleBeforeUnload);
   document.addEventListener('visibilitychange', refreshDataWhenVisible);

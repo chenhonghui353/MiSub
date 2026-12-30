@@ -5,18 +5,18 @@ import {
   recordDailyTrafficSnapshot,
 } from '../../functions/modules/traffic-history.js';
 
-describe('cron 20-minute refresh', () => {
-  it('routes 00:10 to daily, :10 to hourly, :30/:50 to light', () => {
-    expect(resolveCronMode({ hour: 0, minute: 10 })).toBe('daily');
+describe('cron 25-minute refresh', () => {
+  it('routes 00:05 to daily, :05 to hourly, :30/:55 to light', () => {
+    expect(resolveCronMode({ hour: 0, minute: 5 })).toBe('daily');
     expect(resolveCronMode({ hour: 0, minute: 30 })).toBe('light');
-    expect(resolveCronMode({ hour: 0, minute: 50 })).toBe('light');
-    expect(resolveCronMode({ hour: 16, minute: 10 })).toBe('hourly');
+    expect(resolveCronMode({ hour: 0, minute: 55 })).toBe('light');
+    expect(resolveCronMode({ hour: 16, minute: 5 })).toBe('hourly');
     expect(resolveCronMode({ hour: 16, minute: 30 })).toBe('light');
-    expect(resolveCronMode({ hour: 16, minute: 50 })).toBe('light');
-    expect(resolveCronMode({ hour: 23, minute: 50 })).toBe('light');
+    expect(resolveCronMode({ hour: 16, minute: 55 })).toBe('light');
+    expect(resolveCronMode({ hour: 23, minute: 55 })).toBe('light');
   });
 
-  it('daily snapshot overwrites the same Beijing date on each 20m run', async () => {
+  it('daily snapshot overwrites the same Beijing date on each 25m run', async () => {
     const store = new Map();
     const env = {
       MISUB_KV: {

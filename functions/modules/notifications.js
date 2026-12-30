@@ -184,10 +184,10 @@ export async function checkAndNotify(sub, settings, env) {
 
 /**
  * 定时触发模式（北京时间）：
- * - 00:10 daily：完整刷新（云端拉取 + 节点数 + 通知 + 每日/小时快照）
- * - 每小时 :10 hourly：拉云端订阅流量头 + 每日/小时快照
- * - 每小时 :30/:50 light：只用已上报数据记每日/小时快照，不拉机场
- * 这样首页三层数据都跟本地上报一样每 20 分钟刷新一轮，
+ * - 00:05 daily：完整刷新（云端拉取 + 节点数 + 通知 + 每日/小时快照）
+ * - 每小时 :05 hourly：拉云端订阅流量头 + 每日/小时快照
+ * - 每小时 :30/:55 light：只用已上报数据记每日/小时快照，不拉机场
+ * 这样首页三层数据每 25 分钟刷新一轮（05/30/55 分触发），
  * 机场拉取频率保持每小时一次不变。
  */
 export function resolveCronMode({ hour, minute }) {
@@ -277,7 +277,7 @@ async function handleHourlyCronTrigger(env, { pullCloud = true } = {}) {
             total,
             remaining,
             subs,
-            source: pullCloud ? 'cron-hourly' : 'cron-20m',
+            source: pullCloud ? 'cron-hourly' : 'cron-25m',
         };
         await recordDailyTrafficSnapshot(env, snapshot);
         await recordHourlyTrafficSnapshot(env, snapshot);

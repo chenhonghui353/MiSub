@@ -1476,7 +1476,7 @@ watch(
             </div>
           </div>
           <p class="mt-3 text-[11px] leading-relaxed tabular-nums text-gray-400">
-            按每 20 分钟快照逐订阅做差计算（重置与新订阅存量不计）<span v-if="usageRates?.lastRecordAt"> · 最近记录 {{ formatPeriodRecordTime(usageRates.lastRecordAt) }}</span>
+            按每 25 分钟快照逐订阅做差计算（重置与新订阅存量不计）<span v-if="usageRates?.lastRecordAt"> · 最近记录 {{ formatPeriodRecordTime(usageRates.lastRecordAt) }}</span>
           </p>
         </div>
       </div>
