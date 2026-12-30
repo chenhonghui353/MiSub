@@ -74,13 +74,11 @@ describe('Overview period usage', () => {
     expect(localStorage.getItem('misubPeriodRange')).toBe('yesterday');
   });
 
-  it('renders typical-day curve instead of 24 hourly bars', async () => {
+  it('renders today curve with actual hourly usage', async () => {
     const hours = Array.from({ length: 24 }, (_, hour) => ({
       hour,
-      avgBytes: hour === 20 ? 2 * 1024 ** 3 : hour < 12 ? 0.1 * 1024 ** 3 : 0,
-      totalBytes: hour === 20 ? 6 * 1024 ** 3 : 0,
-      sampleDays: hour < 12 || hour === 20 ? 3 : 0,
-      recordedMinutes: 180,
+      bytes: hour === 20 ? 2 * 1024 ** 3 : hour < 12 ? 0.1 * 1024 ** 3 : 0,
+      recordedMinutes: 60,
       hasData: hour < 12 || hour === 20,
     }));
     const wrapper = mount(Overview, {
@@ -92,9 +90,9 @@ describe('Overview period usage', () => {
           firstRecordAt: Date.now() - 48 * 60 * 60 * 1000,
           lastRecordAt: Date.now(),
           ranges: [range('today', '今日', 10 * 1024 ** 3)],
-          typicalDay: {
-            days: 7, startDate: '2026-12-24', endDate: '2026-12-30',
-            sampleDays: 3, peakHour: 20, peakAvgBytes: 2 * 1024 ** 3, hours,
+          todayCurve: {
+            date: '2026-12-30', totalBytes: 3 * 1024 ** 3, recordedMinutes: 780,
+            peakHour: 20, peakBytes: 2 * 1024 ** 3, hours,
           },
           todayPeak: { date: '2026-12-30', peakHour: 12, peakBytes: 430 * 1024 ** 2 },
           rates: { last1h: null, last3h: null, lastRecordAt: Date.now() },
@@ -102,9 +100,10 @@ describe('Overview period usage', () => {
       },
     });
 
-    expect(wrapper.text()).toContain('典型日用量曲线');
-    expect(wrapper.text()).toContain('通常 20 时最忙');
-    expect(wrapper.text()).toContain('样本 3 天');
+    expect(wrapper.text()).toContain('今日用量曲线');
+    expect(wrapper.text()).toContain('本日逐小时实际用量');
+    expect(wrapper.text()).toContain('今日 20 时最忙');
+    expect(wrapper.text()).not.toContain('近 7 天逐小时平均');
     expect(wrapper.text()).not.toContain('24 小时用量');
     expect(wrapper.find('.hourly-bars').exists()).toBe(false);
     // 速率表今日峰值仍显示（后端 todayPeak）
@@ -115,7 +114,7 @@ describe('Overview period usage', () => {
     expect(rangeButton.classes()).toContain('flex-1');
   });
 
-  it('shows accumulating state when typical-day samples are insufficient', () => {
+  it('shows accumulating state when today has no hourly records yet', () => {
     const wrapper = mount(Overview, {
       props: {
         subscriptions: [],
@@ -123,10 +122,10 @@ describe('Overview period usage', () => {
         periodUsage: {
           entryCount: 3,
           ranges: [range('today', '今日', 1024 ** 3)],
-          typicalDay: {
-            days: 7, sampleDays: 1, peakHour: 9, peakAvgBytes: 100,
+          todayCurve: {
+            date: '2026-12-30', totalBytes: 0, recordedMinutes: 0, peakHour: null, peakBytes: 0,
             hours: Array.from({ length: 24 }, (_, hour) => ({
-              hour, avgBytes: 0, totalBytes: 0, sampleDays: 0, recordedMinutes: 0, hasData: false,
+              hour, bytes: 0, recordedMinutes: 0, hasData: false,
             })),
           },
           todayPeak: { peakHour: null, peakBytes: 0 },
@@ -134,7 +133,7 @@ describe('Overview period usage', () => {
         },
       },
     });
-    expect(wrapper.text()).toContain('典型日用量曲线');
+    expect(wrapper.text()).toContain('今日用量曲线');
     expect(wrapper.text()).toContain('数据积累中');
   });
 });

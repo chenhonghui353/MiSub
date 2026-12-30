@@ -284,12 +284,7 @@ export function aggregatePeriodUsage(entries = [], now = Date.now()) {
     createRange('last30', '近30天', addDaysToDateKey(today, -29), today, now),
   ];
 
-  // 典型日用量曲线：近 7 天逐小时平均，与时段统计共用同一次分配，不额外读写 KV。
-  // todayHours 只为用量速率表的今日峰值小时保留内部计算，不再返回逐小时柱数据。
-  const typicalStart = addDaysToDateKey(today, -6);
-  const typicalHours = Array.from({ length: 24 }, (_, hour) => ({
-    hour, bytes: 0, recordedMs: 0, dates: new Set(),
-  }));
+  // 今日用量曲线 + 今日峰值小时：只用本日逐小时实际用量，与时段统计共用同一次分配
   const todayHours = Array.from({ length: 24 }, (_, hour) => ({ hour, bytes: 0, recordedMs: 0 }));
 
   const validIntervals = [];
@@ -335,11 +330,6 @@ export function aggregatePeriodUsage(entries = [], now = Date.now()) {
         range.recordedMs += segmentMs;
       }
 
-      if (dateKey >= typicalStart && dateKey <= today) {
-        typicalHours[hour].bytes += segmentBytes;
-        typicalHours[hour].recordedMs += segmentMs;
-        typicalHours[hour].dates.add(dateKey);
-      }
       if (dateKey === today) {
         todayHours[hour].bytes += segmentBytes;
         todayHours[hour].recordedMs += segmentMs;
@@ -389,26 +379,20 @@ export function aggregatePeriodUsage(entries = [], now = Date.now()) {
         buckets,
       };
     }),
-    typicalDay: (() => {
-      const hours = typicalHours.map((slot) => ({
+    todayCurve: (() => {
+      const hours = todayHours.map((slot) => ({
         hour: slot.hour,
-        // 平均只按有记录的时长折算：3 天各记录满 1 小时 => 总量/3；部分记录按比例折算
-        avgBytes: slot.recordedMs > 0 ? Math.round(slot.bytes / (slot.recordedMs / HOUR_MS)) : 0,
-        totalBytes: Math.round(slot.bytes),
-        sampleDays: slot.dates.size,
+        bytes: Math.round(slot.bytes),
         recordedMinutes: Math.round(slot.recordedMs / 60000),
         hasData: slot.recordedMs > 0,
       }));
-      const peak = hours.filter((slot) => slot.hasData).sort((a, b) => b.avgBytes - a.avgBytes)[0] || null;
-      const sampleDates = new Set();
-      for (const slot of typicalHours) for (const d of slot.dates) sampleDates.add(d);
+      const peak = hours.filter((slot) => slot.hasData).sort((a, b) => b.bytes - a.bytes)[0] || null;
       return {
-        days: 7,
-        startDate: typicalStart,
-        endDate: today,
-        sampleDays: sampleDates.size,
+        date: today,
+        totalBytes: hours.reduce((sum, slot) => sum + slot.bytes, 0),
+        recordedMinutes: hours.reduce((sum, slot) => sum + slot.recordedMinutes, 0),
         peakHour: peak ? peak.hour : null,
-        peakAvgBytes: peak ? peak.avgBytes : 0,
+        peakBytes: peak ? peak.bytes : 0,
         hours,
       };
     })(),

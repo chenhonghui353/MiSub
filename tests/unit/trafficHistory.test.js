@@ -134,7 +134,7 @@ describe('traffic period usage', () => {
     expect(trimHourlyTrafficEntries(entries, now).map((entry) => entry.totalUsed)).toEqual([2, 3]);
   });
 
-  it('averages typical-day hours over last 7 days across midnight', () => {
+  it('today curve uses only today hours across midnight, not 7-day average', () => {
     const entries = [
       { ts: beijingTimestamp('2026-12-26', 22, 10), totalUsed: 0 },
       { ts: beijingTimestamp('2026-12-26', 23, 10), totalUsed: 600 },
@@ -145,21 +145,21 @@ describe('traffic period usage', () => {
     ];
 
     const result = aggregatePeriodUsage(entries, beijingTimestamp('2026-12-27', 3));
-    const { typicalDay, todayPeak } = result;
+    const { todayCurve, todayPeak } = result;
 
-    expect(result.hourly).toBeUndefined(); // 24 小时图已去掉，不再返回逐日小时柱
-    expect(typicalDay.hours).toHaveLength(24);
-    expect(typicalDay.sampleDays).toBe(2);
-    expect(typicalDay.hours[22]).toMatchObject({ avgBytes: 600, sampleDays: 1, hasData: true });
-    expect(typicalDay.hours[23]).toMatchObject({ avgBytes: 1100, sampleDays: 1 });
-    expect(typicalDay.hours[0]).toMatchObject({ avgBytes: 700, sampleDays: 1 });
-    expect(typicalDay.hours[1].avgBytes).toBe(100);
-    expect(typicalDay.hours[5].hasData).toBe(false);
-    expect(typicalDay.peakHour).toBe(23);
+    expect(result.typicalDay).toBeUndefined(); // 不再算近7天平均
+    expect(todayCurve.hours).toHaveLength(24);
+    expect(todayCurve.hours[22].hasData).toBe(false); // 昨天的小时不进今日曲线
+    expect(todayCurve.hours[23].hasData).toBe(false);
+    expect(todayCurve.hours[0]).toMatchObject({ bytes: 700, hasData: true });
+    expect(todayCurve.hours[1].bytes).toBe(100);
+    expect(todayCurve.hours[5].hasData).toBe(false);
+    expect(todayCurve.peakHour).toBe(0);
+    expect(todayCurve.totalBytes).toBe(800);
     expect(todayPeak).toEqual({ date: '2026-12-27', peakHour: 0, peakBytes: 700 });
   });
 
-  it('averages the same hour across multiple days, missing hours excluded', () => {
+  it('today curve is empty when only previous days have records', () => {
     const entries = [];
     // 3 天里 20 时分别用 600 / 1200 / 无记录，平均只按有记录的 2 天算
     let total = 0;
@@ -169,12 +169,12 @@ describe('traffic period usage', () => {
       entries.push({ ts: beijingTimestamp(date, 21, 0), totalUsed: total });
     }
     const result = aggregatePeriodUsage(entries, beijingTimestamp('2026-12-27', 12));
-    expect(result.typicalDay.hours[20]).toMatchObject({ avgBytes: 900, sampleDays: 2, hasData: true });
-    expect(result.typicalDay.sampleDays).toBe(2);
-    expect(result.typicalDay.peakHour).toBe(20);
+    expect(result.todayCurve.hours[20].hasData).toBe(false);
+    expect(result.todayCurve.totalBytes).toBe(0);
+    expect(result.todayCurve.peakHour).toBeNull();
   });
 
-  it('skips typical-day allocation for gaps over 4h and resets', () => {
+  it('skips today-curve allocation for gaps over 4h and resets', () => {
     const entries = [
       { ts: beijingTimestamp('2026-12-27', 1, 10), totalUsed: 1000 },
       // 间隔 6 小时 > 4 小时：不猜测分配
@@ -186,9 +186,9 @@ describe('traffic period usage', () => {
     ];
 
     const result = aggregatePeriodUsage(entries, beijingTimestamp('2026-12-27', 11));
-    expect(result.typicalDay.hours[3].hasData).toBe(false);
-    expect(result.typicalDay.hours[7].avgBytes).toBe(600); // 50 分钟记录 500，折算整小时平均
-    expect(result.typicalDay.hours[9].avgBytes).toBe(300);
+    expect(result.todayCurve.hours[3].hasData).toBe(false);
+    expect(result.todayCurve.hours[7].bytes).toBe(500); // 本日实际用量，不折算平均
+    expect(result.todayCurve.hours[9].bytes).toBe(250);
     expect(result.todayPeak.peakHour).toBe(7);
     expect(result.todayPeak.peakBytes).toBe(500);
   });

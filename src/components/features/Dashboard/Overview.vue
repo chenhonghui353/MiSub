@@ -633,26 +633,31 @@ const forecasts = computed(() => {
   return rows.sort((a, b) => (a.estDays ?? Infinity) - (b.estDays ?? Infinity));
 });
 
-// 典型日用量曲线：近 7 天逐小时平均（替代原 24 小时图，复用时段统计同一次请求）
-const typicalDay = computed(() => props.periodUsage?.typicalDay || null);
+// 今日用量曲线：本日逐小时实际用量（不用近7天平均，复用时段统计同一次请求）
+const todayCurveData = computed(() => props.periodUsage?.todayCurve || null);
 const typicalChart = computed(() => {
-  const data = typicalDay.value;
-  if (!data || data.sampleDays < 2) return null;
+  const data = todayCurveData.value;
+  if (!data || !data.hours?.some((slot) => slot.hasData)) return null;
   const W = 320, H = 140, padL = 6, padR = 10, padT = 18, padB = 20;
-  const max = Math.max(...data.hours.map((slot) => slot.avgBytes), 1);
+  const max = Math.max(...data.hours.map((slot) => slot.bytes), 1);
   const scaleMax = max * 1.15;
   const x = (hour) => padL + (hour / 23) * (W - padL - padR);
   const y = (v) => padT + (1 - v / scaleMax) * (H - padT - padB);
-  const points = data.hours.map((slot) => ({ ...slot, x: x(slot.hour), y: y(slot.avgBytes) }));
+  const points = data.hours.map((slot) => ({ ...slot, x: x(slot.hour), y: y(slot.bytes) }));
+  // 只连已记录的小时，未到的小时不画假线
+  const recorded = points.filter((pt) => pt.hasData);
   const baseY = y(0);
   return {
     points,
-    polyline: points.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(' '),
-    area: `${points[0].x.toFixed(1)},${baseY.toFixed(1)} ${points.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(' ')} ${points[23].x.toFixed(1)},${baseY.toFixed(1)}`,
+    polyline: recorded.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(' '),
+    area: recorded.length
+      ? `${recorded[0].x.toFixed(1)},${baseY.toFixed(1)} ${recorded.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(' ')} ${recorded[recorded.length - 1].x.toFixed(1)},${baseY.toFixed(1)}`
+      : '',
     baseY,
     peakHour: data.peakHour,
-    peakAvgBytes: data.peakAvgBytes,
-    sampleDays: data.sampleDays,
+    peakBytes: data.peakBytes,
+    totalBytes: data.totalBytes,
+    recordedMinutes: data.recordedMinutes,
     xLabels: [0, 6, 12, 18, 23].map((hour) => ({ x: x(hour), label: `${hour}时` })),
   };
 });
@@ -1353,20 +1358,20 @@ watch(
               </div>
             </div>
 
-            <!-- 典型日用量曲线：近 7 天逐小时平均，替代原 24 小时图 -->
+            <!-- 今日用量曲线：本日逐小时实际用量，替代原 24 小时图 -->
             <div class="mt-5 min-w-0 border-t border-gray-100 pt-4 dark:border-white/5">
               <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
-                <span class="text-sm font-semibold text-gray-700 dark:text-gray-200">典型日用量曲线</span>
-                <span class="text-[11px] text-gray-500 dark:text-gray-400">近 7 天逐小时平均</span>
+                <span class="text-sm font-semibold text-gray-700 dark:text-gray-200">今日用量曲线</span>
+                <span class="text-[11px] text-gray-500 dark:text-gray-400">本日逐小时实际用量</span>
                 <span v-if="typicalChart && typicalChart.peakHour !== null" class="min-w-0 text-[11px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:ml-auto">
-                  通常 {{ typicalChart.peakHour }} 时最忙 · 平均 {{ formatBytes(typicalChart.peakAvgBytes) }}
+                  今日 {{ typicalChart.peakHour }} 时最忙 · 用了 {{ formatBytes(typicalChart.peakBytes) }}
                 </span>
               </div>
               <template v-if="typicalChart">
                 <svg
                   viewBox="0 0 320 140"
                   class="mx-auto mt-2 block w-full max-w-2xl touch-pan-y select-none"
-                  role="img" aria-label="典型日用量曲线"
+                  role="img" aria-label="今日用量曲线"
                   @pointerdown="onTypicalScrub"
                   @pointermove="onTypicalScrub"
                 >
@@ -1393,14 +1398,14 @@ watch(
                 </svg>
                 <p v-if="activeTypicalPoint" class="mt-1 rounded-2xl bg-teal-50/80 px-3.5 py-2.5 text-sm tabular-nums text-gray-700 dark:bg-teal-500/10 dark:text-gray-200">
                   <span class="font-semibold">{{ activeTypicalPoint.hour }} 时</span>
-                  · 平均 <span class="font-semibold text-teal-700 dark:text-teal-300">{{ activeTypicalPoint.hasData ? formatBytes(activeTypicalPoint.avgBytes) : '未记录' }}</span>
-                  <span v-if="activeTypicalPoint.hasData" class="text-xs text-gray-400">（样本 {{ activeTypicalPoint.sampleDays }} 天）</span>
+                  · 用了 <span class="font-semibold text-teal-700 dark:text-teal-300">{{ activeTypicalPoint.hasData ? formatBytes(activeTypicalPoint.bytes) : '未记录' }}</span>
+                  <span v-if="activeTypicalPoint.hasData && activeTypicalPoint.recordedMinutes < 60" class="text-xs text-gray-400">（已记录 {{ activeTypicalPoint.recordedMinutes }} 分钟）</span>
                   <span class="ml-1 text-[11px] text-gray-400">拖动曲线切换小时</span>
                 </p>
-                <p class="mt-2 text-[11px] tabular-nums text-gray-400">样本 {{ typicalChart.sampleDays }} 天 · 只按有记录的小时平均，缺记录不猜测</p>
+                <p class="mt-2 text-[11px] tabular-nums text-gray-400">今日共用 {{ formatBytes(typicalChart.totalBytes) }} · 已记录 {{ typicalChart.recordedMinutes }} 分钟，未到的小时不画线</p>
               </template>
               <p v-else class="mt-3 rounded-2xl bg-teal-50/80 px-3.5 py-2.5 text-sm leading-relaxed text-teal-800 dark:bg-teal-500/10 dark:text-teal-200">
-                数据积累中：攒够两天的小时记录后，这里会显示近 7 天逐小时平均曲线。
+                数据积累中：今天的小时记录还没攒出来，记录后这里显示本日逐小时用量曲线。
               </p>
             </div>
 
