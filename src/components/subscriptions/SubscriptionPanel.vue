@@ -72,17 +72,45 @@ onUnmounted(() => {
 
 <template>
   <div>
-    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between mb-4 gap-4">
-      <div class="flex items-center gap-3">
-        <h2 class="text-xl font-bold tracking-tight text-gray-900 dark:text-white">机场订阅</h2>
-        <span class="px-2.5 py-0.5 text-sm font-semibold tabular-nums text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-500/10 rounded-full">{{ subscriptions.length }}</span>
+    <!-- 工具栏两行分工：第一行标题/数量/新增/更多，第二行排序/每页个数 -->
+    <div class="mb-4 space-y-2.5">
+      <div class="flex items-center justify-between gap-3">
+        <div class="flex min-w-0 items-center gap-3">
+          <h2 class="truncate text-xl font-bold tracking-tight text-gray-900 dark:text-white">机场订阅</h2>
+          <span class="shrink-0 px-2.5 py-0.5 text-sm font-semibold tabular-nums text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-500/10 rounded-full">{{ subscriptions.length }}</span>
+        </div>
+        <div class="flex shrink-0 items-center gap-1.5">
+          <button @click="handleAdd" class="text-sm font-semibold px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white transition-colors shadow-xs">新增</button>
+          <div class="relative" ref="subsMoreMenuRef">
+            <button @click="showSubsMoreMenu = !showSubsMoreMenu" class="p-2.5 rounded-xl hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors" aria-label="更多操作">
+              <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-gray-600 dark:text-gray-300" viewBox="0 0 20 20" fill="currentColor"><path d="M6 10a2 2 0 11-4 0 2 2 0 014 0zM12 10a2 2 0 11-4 0 2 2 0 014 0zM16 12a2 2 0 100-4 2 2 0 000 4z" /></svg>
+            </button>
+            <Transition name="slide-fade-sm">
+              <div v-if="showSubsMoreMenu" class="absolute right-0 mt-2 w-40 bg-white/80 dark:bg-gray-800/80 backdrop-blur-sm rounded-xl shadow-lg dark:shadow-2xl z-50 ring-1 ring-black/5">
+                <button @click="handleRefreshAll" class="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700">
+                  全部刷新
+                </button>
+                <button @click="toggleCompactCards" class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700">
+                  <span>紧凑模式</span>
+                  <span v-if="compactCards" class="text-emerald-500">✓</span>
+                </button>
+                <button @click="handleToggleSort" class="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700">
+                  {{ isSorting ? '完成排序' : '手动排序' }}
+                </button>
+                <div class="border-t border-gray-200 dark:border-gray-700 my-1"></div>
+                <button @click="handleDeleteAll" class="w-full text-left px-4 py-2 text-sm text-red-500 hover:bg-red-500/10">清空所有</button>
+              </div>
+            </Transition>
+          </div>
+        </div>
       </div>
-      <div class="flex items-center gap-2 w-full sm:w-auto justify-end sm:justify-start">
+      <div class="flex items-center gap-2">
         <select
           :value="sortMode"
           @change="emit('updateSort', $event.target.value)"
-          class="text-sm px-3 py-2 rounded-lg bg-white/80 dark:bg-gray-800 ring-1 ring-black/5 dark:ring-white/10 text-gray-600 dark:text-gray-300 focus:outline-hidden"
+          class="min-w-0 flex-1 text-sm px-3 py-2 rounded-xl bg-white/80 dark:bg-gray-800 ring-1 ring-black/5 dark:ring-white/10 text-gray-600 dark:text-gray-300 focus:outline-hidden sm:flex-none"
           title="排序方式"
+          aria-label="排序方式"
         >
           <option value="default">默认排序</option>
           <option value="usage">使用率最高</option>
@@ -92,34 +120,12 @@ onUnmounted(() => {
         <select
           :value="itemsPerPage"
           @change="emit('updatePageSize', $event.target.value)"
-          class="text-sm px-2 sm:px-3 py-2 rounded-lg bg-white/80 dark:bg-gray-800 ring-1 ring-black/5 dark:ring-white/10 text-gray-600 dark:text-gray-300 focus:outline-hidden shrink-0"
+          class="shrink-0 text-sm px-3 py-2 rounded-xl bg-white/80 dark:bg-gray-800 ring-1 ring-black/5 dark:ring-white/10 text-gray-600 dark:text-gray-300 focus:outline-hidden"
           title="每页显示个数"
           aria-label="每页显示个数"
         >
           <option v-for="size in pageSizeOptions" :key="size" :value="size">{{ size }} 个/页</option>
         </select>
-        <button @click="handleAdd" class="text-sm font-semibold px-4 py-2 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white transition-colors shadow-xs shrink-0">新增</button>
-        <div class="relative shrink-0" ref="subsMoreMenuRef">
-          <button @click="showSubsMoreMenu = !showSubsMoreMenu" class="p-2.5 rounded-lg hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors">
-            <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5 text-gray-600 dark:text-gray-300" viewBox="0 0 20 20" fill="currentColor"><path d="M6 10a2 2 0 11-4 0 2 2 0 014 0zM12 10a2 2 0 11-4 0 2 2 0 014 0zM16 12a2 2 0 100-4 2 2 0 000 4z" /></svg>
-          </button>
-          <Transition name="slide-fade-sm">
-            <div v-if="showSubsMoreMenu" class="absolute right-0 mt-2 w-40 bg-white/80 dark:bg-gray-800/80 backdrop-blur-sm rounded-xl shadow-lg dark:shadow-2xl z-50 ring-1 ring-black/5">
-              <button @click="handleRefreshAll" class="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700">
-                全部刷新
-              </button>
-              <button @click="toggleCompactCards" class="flex w-full items-center justify-between px-4 py-2 text-left text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700">
-                <span>紧凑模式</span>
-                <span v-if="compactCards" class="text-emerald-500">✓</span>
-              </button>
-              <button @click="handleToggleSort" class="w-full text-left px-4 py-2 text-sm text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-700">
-                {{ isSorting ? '完成排序' : '手动排序' }}
-              </button>
-              <div class="border-t border-gray-200 dark:border-gray-700 my-1"></div>
-              <button @click="handleDeleteAll" class="w-full text-left px-4 py-2 text-sm text-red-500 hover:bg-red-500/10">清空所有</button>
-            </div>
-          </Transition>
-        </div>
       </div>
     </div>
     <div v-if="subscriptions.length > 0">
@@ -127,7 +133,7 @@ onUnmounted(() => {
         v-if="isSorting" 
         tag="div" 
         class="grid grid-cols-1 md:grid-cols-2"
-        :class="compactCards ? 'lg:grid-cols-3 gap-3' : 'gap-5'"
+        :class="compactCards ? 'lg:grid-cols-3 gap-3' : 'gap-4'"
         v-model="draggableSubscriptions" 
         item-key="id"
         animation="300" 
@@ -147,7 +153,7 @@ onUnmounted(() => {
           </div>
         </template>
       </draggable>
-      <div v-else class="grid grid-cols-1 md:grid-cols-2" :class="compactCards ? 'lg:grid-cols-3 gap-3' : 'gap-5'">
+      <div v-else class="grid grid-cols-1 md:grid-cols-2" :class="compactCards ? 'lg:grid-cols-3 gap-3' : 'gap-4'">
           <div 
               v-for="(subscription, index) in paginatedSubscriptions"
               :key="subscription.id"
@@ -166,7 +172,7 @@ onUnmounted(() => {
                   @preview="handlePreview(subscription.id)" />
           </div>
       </div>
-      <div v-if="totalPages > 1 && !isSorting" class="flex justify-center items-center gap-3 mt-8 text-sm font-medium">
+      <div v-if="totalPages > 1 && !isSorting" class="flex justify-center items-center gap-3 mt-6 text-sm font-medium">
           <button @click="handleChangePage(currentPage - 1)" :disabled="currentPage === 1" class="px-4 py-1.5 rounded-full disabled:opacity-40 bg-white/90 dark:bg-gray-800 ring-1 ring-black/5 dark:ring-white/10 text-gray-700 dark:text-gray-200 hover:bg-teal-50 hover:text-teal-700 dark:hover:bg-teal-500/10 dark:hover:text-teal-300 transition-colors">&laquo; 上一页</button>
           <span class="tabular-nums text-gray-600 dark:text-gray-300">第 <span class="font-semibold text-gray-900 dark:text-white">{{ currentPage }}</span> / {{ totalPages }} 页</span>
           <button @click="handleChangePage(currentPage + 1)" :disabled="currentPage === totalPages" class="px-4 py-1.5 rounded-full disabled:opacity-40 bg-white/90 dark:bg-gray-800 ring-1 ring-black/5 dark:ring-white/10 text-gray-700 dark:text-gray-200 hover:bg-teal-50 hover:text-teal-700 dark:hover:bg-teal-500/10 dark:hover:text-teal-300 transition-colors">下一页 &raquo;</button>

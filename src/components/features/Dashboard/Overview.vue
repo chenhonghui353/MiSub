@@ -780,26 +780,50 @@ watch(
 </script>
 
 <template>
-  <section class="mx-auto mb-8 w-full space-y-4 sm:space-y-5" :class="isDashboard ? 'max-w-none' : 'max-w-3xl'">
-    <!-- 状态一句话 + 更新时间 -->
-    <div class="flex items-center justify-between gap-3 rounded-3xl bg-white/80 py-2 pl-4 pr-4 sm:rounded-full ring-1 ring-black/5 dark:bg-gray-900/70 dark:ring-white/5">
-      <p class="flex min-w-0 items-center gap-2 text-sm font-medium" :class="statusLine.ok ? 'text-gray-700 dark:text-gray-200' : 'text-amber-600 dark:text-amber-400'">
-        <span class="h-2 w-2 shrink-0 rounded-full" :class="statusLine.ok ? 'bg-emerald-500' : 'bg-amber-500'"></span>
-        <span class="min-w-0 break-words">{{ statusLine.text }}</span>
-      </p>
-      <p v-if="updatedText" class="shrink-0 text-xs tabular-nums text-gray-500 dark:text-gray-400">{{ updatedText }}</p>
-    </div>
-
-    <div :class="isDashboard ? 'grid grid-cols-1 gap-4 lg:grid-cols-3' : 'space-y-4 sm:space-y-5'">
-    <!-- 总流量：大数字 + 细进度条，一眼看清 -->
-    <div class="relative overflow-hidden rounded-3xl bg-white/90 shadow-sm dark:bg-gray-900/70 ring-1 ring-black/5 dark:ring-white/5 px-5 py-5 sm:px-6" :class="isDashboard ? 'lg:col-span-2' : ''">
+  <section class="mx-auto mb-8 w-full space-y-3 sm:space-y-4" :class="isDashboard ? 'max-w-none' : 'max-w-3xl'">
+    <!-- 总流量：状态行、模式切换与关键数字都收进这一张卡，首屏不再叠三层 -->
+    <div class="relative overflow-hidden rounded-3xl bg-white/90 shadow-sm dark:bg-gray-900/70 ring-1 ring-black/5 dark:ring-white/5 px-4 py-4 sm:px-6 sm:py-5">
       <div class="absolute inset-x-0 top-0 h-[3px] bg-teal-500/70"></div>
-      <div class="flex items-center justify-between">
-        <p class="text-sm font-medium text-gray-500 dark:text-gray-400">{{ remainingFirst ? '剩余总流量' : '总流量' }}</p>
-        <p v-if="totalTraffic.hasData && !isDashboard" class="rounded-full bg-emerald-50 px-2.5 py-0.5 text-sm font-semibold tabular-nums text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
-          {{ (remainingFirst ? 100 - totalTraffic.percent : totalTraffic.percent).toFixed(1) }}%
+
+      <!-- 状态一句话 + 更新时间 -->
+      <div class="flex items-center justify-between gap-3">
+        <p class="flex min-w-0 items-center gap-2 text-[13px] font-medium sm:text-sm" :class="statusLine.ok ? 'text-gray-700 dark:text-gray-200' : 'text-amber-600 dark:text-amber-400'">
+          <span class="h-2 w-2 shrink-0 rounded-full" :class="statusLine.ok ? 'bg-emerald-500' : 'bg-amber-500'"></span>
+          <span class="min-w-0 break-words">{{ statusLine.text }}</span>
         </p>
+        <p v-if="updatedText" class="shrink-0 text-xs tabular-nums text-gray-500 dark:text-gray-400">{{ updatedText }}</p>
       </div>
+
+      <!-- 标题 + 模式切换 / 自定义布局（右上角小控件） -->
+      <div class="mt-3 flex items-center justify-between gap-2">
+        <p class="flex min-w-0 items-center gap-2 text-sm font-medium text-gray-500 dark:text-gray-400">
+          <span class="shrink-0">{{ remainingFirst ? '剩余总流量' : '总流量' }}</span>
+          <span v-if="totalTraffic.hasData && !isDashboard" class="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold tabular-nums text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
+            {{ (remainingFirst ? 100 - totalTraffic.percent : totalTraffic.percent).toFixed(1) }}%
+          </span>
+        </p>
+        <div class="flex shrink-0 items-center gap-1.5">
+          <div class="inline-flex rounded-full bg-gray-100 p-0.5 dark:bg-gray-800">
+            <button
+              v-for="mode in [{ key: 'dashboard', label: '仪表盘' }, { key: 'simple', label: '简洁' }]"
+              :key="mode.key"
+              class="rounded-full px-2.5 py-1 text-xs transition-colors sm:px-3.5"
+              :class="overviewMode === mode.key ? 'bg-white font-medium text-gray-800 shadow-sm dark:bg-gray-700 dark:text-white' : 'text-gray-500 dark:text-gray-400'"
+              @click="setOverviewMode(mode.key)"
+            >{{ mode.label }}</button>
+          </div>
+          <button
+            @click="showLayoutPanel = !showLayoutPanel"
+            class="flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs text-gray-500 ring-1 ring-black/5 transition-colors hover:text-teal-600 dark:text-gray-400 dark:ring-white/10 dark:hover:text-teal-400"
+            title="自定义布局"
+            aria-label="自定义布局"
+          >
+            <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h13M21 18h-1" /><circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="19" cy="18" r="2" /></svg>
+            <span class="hidden sm:inline">自定义布局</span>
+          </button>
+        </div>
+      </div>
+
       <template v-if="totalTraffic.hasData">
         <div class="mt-2 flex items-center justify-between gap-4">
           <p class="min-w-0 tabular-nums text-gray-900 dark:text-white">
@@ -821,19 +845,19 @@ watch(
             </div>
           </div>
         </div>
-        <div class="mt-4 h-2.5 overflow-hidden rounded-full bg-emerald-100 dark:bg-emerald-500/15">
+        <div class="mt-3.5 h-2.5 overflow-hidden rounded-full bg-emerald-100 dark:bg-emerald-500/15">
           <div
             class="h-full rounded-full transition-all duration-500"
             :class="barColor(totalTraffic.percent)"
             :style="{ width: Math.max(totalTraffic.percent, 1) + '%' }"
           ></div>
         </div>
-        <div class="mt-4 grid grid-cols-2 gap-3">
-          <div class="rounded-2xl bg-gray-50 px-3.5 py-2.5 dark:bg-white/5">
+        <div class="mt-3 grid grid-cols-2 gap-2.5 sm:gap-3">
+          <div class="rounded-2xl bg-gray-50 px-3.5 py-2 dark:bg-white/5">
             <p class="text-xs text-gray-500 dark:text-gray-400">已用流量</p>
             <p class="mt-0.5 text-base font-semibold tabular-nums text-gray-800 dark:text-gray-100">{{ formatBytes(totalTraffic.used) }}</p>
           </div>
-          <div class="rounded-2xl bg-emerald-50/80 px-3.5 py-2.5 dark:bg-emerald-500/10">
+          <div class="rounded-2xl bg-emerald-50/80 px-3.5 py-2 dark:bg-emerald-500/10">
             <p class="text-xs text-emerald-600 dark:text-emerald-400">剩余流量</p>
             <p class="mt-0.5 text-base font-semibold tabular-nums text-emerald-700 dark:text-emerald-300">{{ formatBytes(totalTraffic.remaining) }}</p>
           </div>
@@ -842,45 +866,18 @@ watch(
       <p v-else class="mt-2 text-sm text-gray-400">
         暂无流量数据，刷新订阅后这里会显示总用量与剩余。
       </p>
-    </div>
 
-    <!-- 关键数字 -->
-    <div class="grid grid-cols-2 gap-4" :class="isDashboard ? '' : 'lg:grid-cols-4'">
-      <div
-        v-for="stat in stats"
-        :key="stat.label"
-        class="rounded-3xl bg-white/90 shadow-sm dark:bg-gray-900/70 ring-1 ring-black/5 dark:ring-white/5 px-4 py-4 sm:px-5"
-      >
-        <p class="text-xs font-semibold tracking-wider text-gray-500 dark:text-gray-400">{{ stat.label }}</p>
-        <p
-          class="mt-1 text-2xl font-semibold leading-tight tabular-nums tracking-tight sm:text-[32px]"
-          :class="stat.warn ? 'text-amber-600 dark:text-amber-400' : 'text-gray-900 dark:text-white'"
-        >
-          {{ stat.value }}
-        </p>
-        <p class="mt-1 break-words text-xs text-gray-500 dark:text-gray-400">{{ stat.sub }}</p>
+      <!-- 关键数字：一条横排小数字，不再占四张大卡 -->
+      <div class="mt-4 grid grid-cols-4 divide-x divide-gray-100 border-t border-gray-100 pt-3 dark:divide-white/5 dark:border-white/5">
+        <div v-for="stat in stats" :key="stat.label" class="min-w-0 px-2.5 first:pl-0 last:pr-0 sm:px-4">
+          <p class="truncate text-[11px] font-semibold tracking-wider text-gray-500 dark:text-gray-400 sm:text-xs">{{ stat.label }}</p>
+          <p
+            class="mt-0.5 truncate text-base font-semibold leading-tight tabular-nums tracking-tight sm:text-xl"
+            :class="stat.warn ? 'text-amber-600 dark:text-amber-400' : 'text-gray-900 dark:text-white'"
+          >{{ stat.value }}</p>
+          <p class="mt-0.5 truncate text-[11px] text-gray-500 dark:text-gray-400 sm:text-xs" :title="stat.sub">{{ stat.sub }}</p>
+        </div>
       </div>
-    </div>
-    </div>
-
-    <!-- 布局自定义入口 -->
-    <div class="flex items-center justify-between gap-3 px-1">
-      <div class="inline-flex rounded-full bg-gray-100 p-0.5 dark:bg-gray-800">
-        <button
-          v-for="mode in [{ key: 'dashboard', label: '仪表盘' }, { key: 'simple', label: '简洁' }]"
-          :key="mode.key"
-          class="rounded-full px-3.5 py-1 text-xs transition-colors"
-          :class="overviewMode === mode.key ? 'bg-white font-medium text-gray-800 shadow-sm dark:bg-gray-700 dark:text-white' : 'text-gray-500 dark:text-gray-400'"
-          @click="setOverviewMode(mode.key)"
-        >{{ mode.label }}</button>
-      </div>
-      <button
-        @click="showLayoutPanel = !showLayoutPanel"
-        class="flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs text-gray-500 ring-1 ring-black/5 transition-colors hover:text-teal-600 dark:text-gray-400 dark:ring-white/10 dark:hover:text-teal-400"
-      >
-        <svg xmlns="http://www.w3.org/2000/svg" class="h-3.5 w-3.5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" d="M4 6h10M18 6h2M4 12h4M12 12h8M4 18h13M21 18h-1" /><circle cx="16" cy="6" r="2" /><circle cx="10" cy="12" r="2" /><circle cx="19" cy="18" r="2" /></svg>
-        自定义布局
-      </button>
     </div>
 
     <!-- 布局自定义面板 -->
@@ -950,12 +947,12 @@ watch(
     <!-- 二级内容：折叠展示，默认收起（顺序/隐藏按布局设置） -->
     <div v-show="visibleSectionCount > 0" :class="isDashboard ? 'dashboard-grid' : 'flex flex-col overflow-hidden rounded-3xl bg-white/90 shadow-sm ring-1 ring-black/5 dark:bg-gray-900/70 dark:ring-white/5'">
       <div v-show="!isSectionHidden('usage')" :style="{ order: sectionOrderIndex('usage') }" class="section-wide border-t border-gray-100 first:border-t-0 dark:border-white/5">
-        <button class="flex w-full items-center gap-2 px-4 py-4 text-left sm:gap-3 sm:px-6" @click="toggleSection('usage')">
+        <button class="flex w-full items-center gap-2 px-4 py-3 text-left sm:gap-3 sm:px-5 sm:py-3.5" @click="toggleSection('usage')">
           <span class="shrink-0 whitespace-nowrap text-[15px] font-semibold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">各订阅流量使用率</span>
           <span class="ml-auto min-w-0 break-words text-right text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.usage }}</span>
           <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.usage }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
         </button>
-        <div v-show="isDashboard || openSections.usage" class="px-4 pb-5 sm:px-6">
+        <div v-show="isDashboard || openSections.usage" class="px-4 pb-4 sm:px-5">
         <div v-if="usageBars.length" class="mt-4 space-y-4">
           <div v-for="{ sub, traffic } in usageBars" :key="sub.id">
             <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-sm">
@@ -981,12 +978,12 @@ watch(
         </div>
       </div>
       <div v-show="!isSectionHidden('trend')" :style="{ order: sectionOrderIndex('trend') }" class="section-wide border-t border-gray-100 first:border-t-0 dark:border-white/5">
-        <button class="flex w-full items-center gap-2 px-4 py-4 text-left sm:gap-3 sm:px-6" @click="toggleSection('trend')">
+        <button class="flex w-full items-center gap-2 px-4 py-3 text-left sm:gap-3 sm:px-5 sm:py-3.5" @click="toggleSection('trend')">
           <span class="shrink-0 whitespace-nowrap text-[15px] font-semibold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">每日流量用量</span>
           <span class="ml-auto min-w-0 break-words text-right text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.trend }}</span>
           <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.trend }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
         </button>
-        <div v-show="isDashboard || openSections.trend" class="px-4 pb-5 sm:px-6">
+        <div v-show="isDashboard || openSections.trend" class="px-4 pb-4 sm:px-5">
         <div v-if="trend.points.length" class="mt-3 flex items-center justify-between gap-3">
           <button
             class="rounded-full px-3 py-1 text-xs font-medium transition-colors"
@@ -1152,7 +1149,7 @@ watch(
         </div>
       </div>
       <div v-show="!isSectionHidden('periods')" :style="{ order: sectionOrderIndex('periods') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
-        <button class="flex w-full items-center gap-2 px-4 py-4 text-left sm:gap-3 sm:px-6" @click="toggleSection('periods')">
+        <button class="flex w-full items-center gap-2 px-4 py-3 text-left sm:gap-3 sm:px-5 sm:py-3.5" @click="toggleSection('periods')">
           <span class="shrink-0 whitespace-nowrap text-[15px] font-semibold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">时段流量消耗</span>
           <span class="ml-auto min-w-0 break-words text-right text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.periods }}</span>
           <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.periods }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
@@ -1275,12 +1272,12 @@ watch(
         </div>
       </div>
       <div v-show="!isSectionHidden('rate')" :style="{ order: sectionOrderIndex('rate') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
-        <button class="flex w-full items-center gap-2 px-4 py-4 text-left sm:gap-3 sm:px-6" @click="toggleSection('rate')">
+        <button class="flex w-full items-center gap-2 px-4 py-3 text-left sm:gap-3 sm:px-5 sm:py-3.5" @click="toggleSection('rate')">
           <span class="shrink-0 whitespace-nowrap text-[15px] font-semibold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">用量速率表</span>
           <span class="ml-auto min-w-0 break-words text-right text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.rate }}</span>
           <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.rate }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
         </button>
-        <div v-show="isDashboard || openSections.rate" class="px-4 pb-5 sm:px-6">
+        <div v-show="isDashboard || openSections.rate" class="px-4 pb-4 sm:px-5">
           <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
             <div v-for="card in rateCards" :key="card.key" class="min-w-0 rounded-2xl bg-gray-50 px-3 py-3 dark:bg-white/5">
               <p class="whitespace-nowrap text-[11px] text-gray-400">{{ card.label }}平均</p>
@@ -1319,12 +1316,12 @@ watch(
         </div>
       </div>
       <div v-show="!isSectionHidden('compare')" :style="{ order: sectionOrderIndex('compare') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
-        <button class="flex w-full items-center gap-2 px-4 py-4 text-left sm:gap-3 sm:px-6" @click="toggleSection('compare')">
+        <button class="flex w-full items-center gap-2 px-4 py-3 text-left sm:gap-3 sm:px-5 sm:py-3.5" @click="toggleSection('compare')">
           <span class="shrink-0 whitespace-nowrap text-[15px] font-semibold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">用量环比</span>
           <span class="ml-auto min-w-0 break-words text-right text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.compare }}</span>
           <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.compare }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
         </button>
-        <div v-show="isDashboard || openSections.compare" class="px-4 pb-5 sm:px-6">
+        <div v-show="isDashboard || openSections.compare" class="px-4 pb-4 sm:px-5">
           <div v-if="comparisons.length" class="space-y-4 pt-1">
             <div v-for="row in comparisons" :key="row.key">
               <div class="flex items-baseline gap-3">
@@ -1366,12 +1363,12 @@ watch(
         </div>
       </div>
       <div v-show="!isSectionHidden('ranking')" :style="{ order: sectionOrderIndex('ranking') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
-        <button class="flex w-full items-center gap-2 px-4 py-4 text-left sm:gap-3 sm:px-6" @click="toggleSection('ranking')">
+        <button class="flex w-full items-center gap-2 px-4 py-3 text-left sm:gap-3 sm:px-5 sm:py-3.5" @click="toggleSection('ranking')">
           <span class="shrink-0 whitespace-nowrap text-[15px] font-semibold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">订阅流量排行</span>
           <span class="ml-auto min-w-0 break-words text-right text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.ranking }}</span>
           <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.ranking }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
         </button>
-        <div v-show="isDashboard || openSections.ranking" class="px-4 pb-5 sm:px-6">
+        <div v-show="isDashboard || openSections.ranking" class="px-4 pb-4 sm:px-5">
           <template v-if="activeRanking">
             <div class="mb-3 inline-flex rounded-full bg-gray-100 p-0.5 dark:bg-gray-800">
               <button
@@ -1423,12 +1420,12 @@ watch(
         </div>
       </div>
       <div v-show="!isSectionHidden('heatmap')" :style="{ order: sectionOrderIndex('heatmap') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
-        <button class="flex w-full items-center gap-2 px-4 py-4 text-left sm:gap-3 sm:px-6" @click="toggleSection('heatmap')">
+        <button class="flex w-full items-center gap-2 px-4 py-3 text-left sm:gap-3 sm:px-5 sm:py-3.5" @click="toggleSection('heatmap')">
           <span class="shrink-0 whitespace-nowrap text-[15px] font-semibold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">流量日历</span>
           <span class="ml-auto min-w-0 break-words text-right text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.heatmap }}</span>
           <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.heatmap }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
         </button>
-        <div v-show="isDashboard || openSections.heatmap" class="px-4 pb-5 sm:px-6">
+        <div v-show="isDashboard || openSections.heatmap" class="px-4 pb-4 sm:px-5">
           <div class="flex gap-1.5 overflow-x-auto pb-1">
             <div v-for="(week, wi) in heatmap.weeks" :key="wi" class="flex shrink-0 flex-col gap-1.5">
               <div
@@ -1462,12 +1459,12 @@ watch(
         </div>
       </div>
       <div v-show="!isSectionHidden('forecast')" :style="{ order: sectionOrderIndex('forecast') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
-        <button class="flex w-full items-center gap-2 px-4 py-4 text-left sm:gap-3 sm:px-6" @click="toggleSection('forecast')">
+        <button class="flex w-full items-center gap-2 px-4 py-3 text-left sm:gap-3 sm:px-5 sm:py-3.5" @click="toggleSection('forecast')">
           <span class="shrink-0 whitespace-nowrap text-[15px] font-semibold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">流量耗尽预测</span>
           <span class="ml-auto min-w-0 break-words text-right text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.forecast }}</span>
           <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.forecast }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
         </button>
-        <div v-show="isDashboard || openSections.forecast" class="px-4 pb-5 sm:px-6">
+        <div v-show="isDashboard || openSections.forecast" class="px-4 pb-4 sm:px-5">
           <div v-if="forecasts.length" class="space-y-1">
             <div
               v-for="row in forecasts"
@@ -1511,8 +1508,8 @@ watch(
 /* 仪表盘模式：折叠项变小部件卡片网格 */
 .dashboard-grid {
   display: grid;
-  gap: 1rem;
-  align-items: stretch;
+  gap: 0.75rem;
+  align-items: start;
   /* 手机端单列必须限定为 minmax(0,1fr)，否则隐式列按内容最大宽度
      撑开，时段等宽内容会把整卡撑出屏幕右侧被裁 */
   grid-template-columns: minmax(0, 1fr);
@@ -1523,6 +1520,7 @@ watch(
 @media (min-width: 768px) {
   .dashboard-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1rem;
   }
   .dashboard-grid > .section-wide {
     grid-column: 1 / -1;
