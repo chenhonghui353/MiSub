@@ -102,8 +102,8 @@ describe('Overview rate table + marks', () => {
     expect(text).toContain('数据积累中'); // 最近 3 小时无足够数据
     expect(text).toContain('今日峰值小时');
     expect(text).toContain('20 时');
-    // 速率卡四张（1/3/6 小时 + 峰值）两列排布，大数字不许省略号截断
-    const rateGrid = wrapper.findAll('div').find((d) => d.classes().includes('grid-cols-2') && d.classes().includes('gap-3'));
+    // 总速率一条四列横排（1/3/6 小时 + 峰值），大数字不许省略号截断
+    const rateGrid = wrapper.findAll('div').find((d) => d.classes().includes('grid-cols-4'));
     expect(rateGrid).toBeTruthy();
     const bigNumbers = wrapper.findAll('p').filter((el) => el.text().includes('512.000'));
     expect(bigNumbers.length).toBeGreaterThan(0);
