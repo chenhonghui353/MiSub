@@ -111,8 +111,8 @@ describe('Overview rate table + marks', () => {
     expect(firstDetail().element.parentElement.style.display).not.toBe('none');
     // 折叠标题摘要手机端换行显示、不截断；标题不换行
     const summaries = wrapper.findAll('span').filter((el) => el.classes().includes('break-words') && el.classes().includes('text-right'));
-    expect(summaries.length).toBeGreaterThanOrEqual(8);
-    const forecastTitle = wrapper.findAll('span').find((el) => el.text() === '流量耗尽预测');
+    expect(summaries.length).toBeGreaterThanOrEqual(6);
+    const forecastTitle = wrapper.findAll('span').find((el) => el.text() === '预测与日历');
     expect(forecastTitle.classes()).toContain('whitespace-nowrap');
     // 最新一天是重置日，详情条注明机场名
     expect(text).toContain('甲机场 流量已重置');

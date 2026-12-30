@@ -698,6 +698,10 @@ const ratePerSub = computed(() => {
 
 // 速率表抽屉：点近1/3/6小时才展开该时段的共用量与逐订阅明细，默认全收起
 const openRateKey = ref(null);
+// 合并部件的页签：排行/环比、预测/日历、时段/今日曲线
+const rankCompareTab = ref('ranking');
+const forecastHeatTab = ref('forecast');
+const periodTab = ref('buckets');
 const toggleRateDrawer = (key) => {
   openRateKey.value = openRateKey.value === key ? null : key;
 };
@@ -750,10 +754,8 @@ const SECTION_DEFS = [
   { key: 'trend', label: '每日流量用量' },
   { key: 'periods', label: '时段流量消耗' },
   { key: 'rate', label: '用量速率表' },
-  { key: 'compare', label: '用量环比' },
-  { key: 'ranking', label: '订阅流量排行' },
-  { key: 'heatmap', label: '流量日历' },
-  { key: 'forecast', label: '流量耗尽预测' },
+  { key: 'ranking', label: '排行与环比' },
+  { key: 'forecast', label: '预测与日历' },
 ];
 const DEFAULT_LAYOUT = { order: SECTION_DEFS.map((d) => d.key), hidden: [], trafficFirst: 'used' };
 const loadLayout = () => {
@@ -785,7 +787,7 @@ const sectionOrderIndex = (key) => layout.value.order.indexOf(key);
 // 首页只留核心部件，分析类部件（排行/环比/日历/预测/速率表）在「流量分析」导航页
 const PAGE_SECTIONS = {
   home: ['usage', 'trend', 'periods'],
-  analysis: ['ranking', 'compare', 'heatmap', 'forecast', 'rate'],
+  analysis: ['ranking', 'forecast', 'rate'],
 };
 const inPage = (key) => (PAGE_SECTIONS[props.page] || PAGE_SECTIONS.home).includes(key);
 const isSectionHidden = (key) => layout.value.hidden.includes(key);
@@ -918,7 +920,7 @@ watch(
   <section class="mx-auto mb-8 w-full space-y-3 sm:space-y-4" :class="isDashboard ? 'max-w-none' : 'max-w-3xl'">
     <!-- 流量分析页页眉：模式切换与自定义布局 -->
     <div v-if="page === 'analysis'" class="flex items-center justify-between gap-2 rounded-3xl bg-white/90 px-4 py-3 shadow-sm ring-1 ring-black/5 dark:bg-gray-900/70 dark:ring-white/5 sm:px-6">
-      <p class="text-sm text-gray-500 dark:text-gray-400">排行 · 环比 · 日历 · 预测 · 速率表</p>
+      <p class="text-sm text-gray-500 dark:text-gray-400">排行与环比 · 预测与日历 · 速率表</p>
       <div class="flex shrink-0 items-center gap-2">
         <div class="flex rounded-full bg-gray-100 p-0.5 text-xs font-medium dark:bg-white/10">
           <button class="rounded-full px-2.5 py-1 transition-colors" :class="isDashboard ? 'bg-white text-teal-700 shadow-sm dark:bg-gray-800 dark:text-teal-300' : 'text-gray-500 dark:text-gray-400'" @click="setOverviewMode('dashboard')">仪表盘</button>
@@ -999,16 +1001,11 @@ watch(
             :style="{ width: Math.max(totalTraffic.percent, 1) + '%' }"
           ></div>
         </div>
-        <div class="mt-3 grid grid-cols-2 gap-2.5 sm:gap-3">
-          <div class="rounded-2xl bg-gray-50 px-3.5 py-2 dark:bg-white/5">
-            <p class="text-xs text-gray-500 dark:text-gray-400">已用流量</p>
-            <p class="mt-0.5 text-base font-semibold tabular-nums text-gray-800 dark:text-gray-100">{{ formatBytes(totalTraffic.used) }}</p>
-          </div>
-          <div class="rounded-2xl bg-emerald-50/80 px-3.5 py-2 dark:bg-emerald-500/10">
-            <p class="text-xs text-emerald-600 dark:text-emerald-400">剩余流量</p>
-            <p class="mt-0.5 text-base font-semibold tabular-nums text-emerald-700 dark:text-emerald-300">{{ formatBytes(totalTraffic.remaining) }}</p>
-          </div>
-        </div>
+        <p class="mt-2.5 flex flex-wrap gap-x-4 gap-y-1 text-[13px] tabular-nums text-gray-500 dark:text-gray-400">
+          <span>已用 <span class="font-semibold text-gray-800 dark:text-gray-100">{{ formatBytes(totalTraffic.used) }}</span></span>
+          <span>剩余 <span class="font-semibold text-emerald-700 dark:text-emerald-300">{{ formatBytes(totalTraffic.remaining) }}</span></span>
+          <span>总量 <span class="font-semibold text-gray-800 dark:text-gray-100">{{ formatBytes(totalTraffic.total) }}</span></span>
+        </p>
       </template>
       <p v-else class="mt-2 text-sm text-gray-400">
         暂无流量数据，刷新订阅后这里会显示总用量与剩余。
@@ -1100,7 +1097,7 @@ watch(
           <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.usage }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
         </button>
         <div v-show="isDashboard || openSections.usage" class="px-4 pb-4 sm:px-5">
-        <div v-if="usageBars.length" class="mt-4 space-y-4">
+        <div v-if="usageBars.length" class="mt-4 grid gap-x-8 gap-y-4 md:grid-cols-2">
           <div v-for="{ sub, traffic } in usageBars" :key="sub.id">
             <div class="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5 text-sm">
               <span class="flex min-w-0 items-center gap-1.5 font-medium text-gray-800 dark:text-gray-100">
@@ -1303,6 +1300,11 @@ watch(
         </button>
         <div v-show="isDashboard || openSections.periods" class="min-w-0 px-4 pb-5 sm:px-6">
           <template v-if="activePeriod">
+            <div class="mb-3 inline-flex rounded-full bg-gray-100 p-0.5 dark:bg-gray-800">
+              <button class="rounded-full px-3.5 py-1 text-xs transition-colors" :class="periodTab === 'buckets' ? 'bg-white font-medium text-gray-800 shadow-sm dark:bg-gray-700 dark:text-white' : 'text-gray-500 dark:text-gray-400'" @click="periodTab = 'buckets'">四时段</button>
+              <button class="rounded-full px-3.5 py-1 text-xs transition-colors" :class="periodTab === 'curve' ? 'bg-white font-medium text-gray-800 shadow-sm dark:bg-gray-700 dark:text-white' : 'text-gray-500 dark:text-gray-400'" @click="periodTab = 'curve'">今日曲线</button>
+            </div>
+            <div v-show="periodTab === 'buckets'">
             <div class="flex w-full max-w-full rounded-full bg-gray-100 p-0.5 dark:bg-gray-800 sm:inline-flex sm:w-auto">
               <button
                 v-for="range in periodUsage.ranges"
@@ -1358,8 +1360,9 @@ watch(
               </div>
             </div>
 
-            <!-- 今日用量曲线：本日逐小时实际用量，替代原 24 小时图 -->
-            <div class="mt-5 min-w-0 border-t border-gray-100 pt-4 dark:border-white/5">
+            </div>
+            <!-- 今日用量曲线：本日逐小时实际用量 -->
+            <div v-show="periodTab === 'curve'" class="min-w-0">
               <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
                 <span class="text-sm font-semibold text-gray-700 dark:text-gray-200">今日用量曲线</span>
                 <span class="text-[11px] text-gray-500 dark:text-gray-400">本日逐小时实际用量</span>
@@ -1477,60 +1480,18 @@ watch(
           </p>
         </div>
       </div>
-      <div v-show="inPage('compare') && !isSectionHidden('compare')" :style="{ order: sectionOrderIndex('compare') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
-        <button class="flex w-full items-center gap-2 px-4 py-3 text-left sm:gap-3 sm:px-5 sm:py-3.5" @click="toggleSection('compare')">
-          <span class="shrink-0 whitespace-nowrap text-[15px] font-semibold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">用量环比</span>
-          <span class="ml-auto min-w-0 break-words text-right text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.compare }}</span>
-          <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.compare }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
-        </button>
-        <div v-show="isDashboard || openSections.compare" class="px-4 pb-4 sm:px-5">
-          <div v-if="comparisons.length" class="space-y-4 pt-1">
-            <div v-for="row in comparisons" :key="row.key">
-              <div class="flex items-baseline gap-3">
-                <span class="min-w-0 flex-1 text-sm font-semibold text-gray-700 dark:text-gray-200">{{ row.label }}</span>
-                <span
-                  v-if="row.pct !== null"
-                  class="shrink-0 text-lg font-bold tabular-nums leading-none"
-                  :class="row.pct > 0 ? 'text-amber-600 dark:text-amber-400' : row.pct < 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-gray-400'"
-                >{{ row.pct > 0 ? '▲' : row.pct < 0 ? '▼' : '—' }} {{ row.pct >= 0 ? '+' : '' }}{{ row.pct.toFixed(1) }}%</span>
-                <span v-else class="shrink-0 text-sm text-gray-400">数据不足</span>
-              </div>
-              <div class="mt-2 space-y-1.5">
-                <div class="flex items-center gap-2">
-                  <span class="w-14 shrink-0 text-[11px] text-gray-400">{{ row.curLabel }}</span>
-                  <div class="h-2 flex-1 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
-                    <div
-                      class="h-full rounded-full transition-all duration-500"
-                      :class="row.pct !== null && row.pct > 0 ? 'bg-amber-500' : 'bg-emerald-500'"
-                      :style="{ width: Math.max(2, (row.cur / Math.max(row.cur, row.prev, 1)) * 100) + '%' }"
-                    ></div>
-                  </div>
-                  <span class="w-24 shrink-0 text-right text-xs font-semibold tabular-nums text-gray-700 dark:text-gray-200">{{ formatBytes(row.cur) }}</span>
-                </div>
-                <div class="flex items-center gap-2">
-                  <span class="w-14 shrink-0 text-[11px] text-gray-400">{{ row.prevLabel }}</span>
-                  <div class="h-2 flex-1 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
-                    <div
-                      class="h-full rounded-full bg-gray-300 transition-all duration-500 dark:bg-gray-600"
-                      :style="{ width: row.prevCovered ? Math.max(2, (row.prev / Math.max(row.cur, row.prev, 1)) * 100) + '%' : '0%' }"
-                    ></div>
-                  </div>
-                  <span class="w-24 shrink-0 text-right text-xs tabular-nums text-gray-400">{{ row.prevCovered ? formatBytes(row.prev) : '暂无数据' }}</span>
-                </div>
-              </div>
-              <p v-if="row.pct === null" class="mt-1.5 text-[11px] text-gray-400">上期已记录 {{ row.prevCovered }}/{{ row.days }} 天，攒够后自动算环比</p>
-            </div>
-          </div>
-          <p v-else class="text-sm leading-relaxed text-gray-400">环比数据记录中，攒够两天快照后这里会显示日、周环比。</p>
-        </div>
-      </div>
       <div v-show="inPage('ranking') && !isSectionHidden('ranking')" :style="{ order: sectionOrderIndex('ranking') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
         <button class="flex w-full items-center gap-2 px-4 py-3 text-left sm:gap-3 sm:px-5 sm:py-3.5" @click="toggleSection('ranking')">
-          <span class="shrink-0 whitespace-nowrap text-[15px] font-semibold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">订阅流量排行</span>
+          <span class="shrink-0 whitespace-nowrap text-[15px] font-semibold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">排行与环比</span>
           <span class="ml-auto min-w-0 break-words text-right text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.ranking }}</span>
           <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.ranking }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
         </button>
         <div v-show="isDashboard || openSections.ranking" class="px-4 pb-4 sm:px-5">
+            <div class="mb-3 inline-flex rounded-full bg-gray-100 p-0.5 dark:bg-gray-800">
+              <button class="rounded-full px-3.5 py-1 text-xs transition-colors" :class="rankCompareTab === 'ranking' ? 'bg-white font-medium text-gray-800 shadow-sm dark:bg-gray-700 dark:text-white' : 'text-gray-500 dark:text-gray-400'" @click="rankCompareTab = 'ranking'">订阅流量排行</button>
+              <button class="rounded-full px-3.5 py-1 text-xs transition-colors" :class="rankCompareTab === 'compare' ? 'bg-white font-medium text-gray-800 shadow-sm dark:bg-gray-700 dark:text-white' : 'text-gray-500 dark:text-gray-400'" @click="rankCompareTab = 'compare'">用量环比</button>
+            </div>
+            <div v-show="rankCompareTab === 'ranking'">
           <template v-if="activeRanking">
             <div class="mb-3 inline-flex rounded-full bg-gray-100 p-0.5 dark:bg-gray-800">
               <button
@@ -1579,54 +1540,61 @@ watch(
             </div>
           </template>
           <p v-else class="text-sm leading-relaxed text-gray-400">排行数据记录中，攒够两天快照后这里会按天显示各订阅用了多少流量。</p>
-        </div>
-      </div>
-      <div v-show="inPage('heatmap') && !isSectionHidden('heatmap')" :style="{ order: sectionOrderIndex('heatmap') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
-        <button class="flex w-full items-center gap-2 px-4 py-3 text-left sm:gap-3 sm:px-5 sm:py-3.5" @click="toggleSection('heatmap')">
-          <span class="shrink-0 whitespace-nowrap text-[15px] font-semibold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">流量日历</span>
-          <span class="ml-auto min-w-0 break-words text-right text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.heatmap }}</span>
-          <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.heatmap }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
-        </button>
-        <div v-show="isDashboard || openSections.heatmap" class="px-4 pb-4 sm:px-5">
-          <div class="flex justify-center gap-1.5 overflow-x-auto pb-1">
-            <div v-for="(week, wi) in heatmap.weeks" :key="wi" class="flex shrink-0 flex-col gap-1.5">
-              <div
-                v-for="cell in week"
-                :key="cell.key"
-                class="h-[18px] w-[18px] rounded-[5px]"
-                :class="[
-                  cell.future ? 'bg-transparent' :
-                  cell.level === -1 ? 'bg-gray-100 dark:bg-gray-800/60' :
-                  cell.level === 0 ? 'bg-gray-200 dark:bg-gray-700' :
-                  cell.level === 1 ? 'bg-emerald-200 dark:bg-emerald-500/30' :
-                  cell.level === 2 ? 'bg-emerald-300 dark:bg-emerald-500/50' :
-                  cell.level === 3 ? 'bg-emerald-400 dark:bg-emerald-500/70' : 'bg-emerald-600',
-                  cell.anomaly ? 'ring-2 ring-amber-500 ring-offset-1 dark:ring-offset-gray-900' : ''
-                ]"
-                :title="cell.bytes !== undefined ? `${cell.label}：${formatBytes(cell.bytes)}${cell.anomaly ? '（异常偏高）' : ''}` : `${cell.label}：无数据`"
-              ></div>
+            </div>
+            <div v-show="rankCompareTab === 'compare'">
+          <div v-if="comparisons.length" class="space-y-4 pt-1">
+            <div v-for="row in comparisons" :key="row.key">
+              <div class="flex items-baseline gap-3">
+                <span class="min-w-0 flex-1 text-sm font-semibold text-gray-700 dark:text-gray-200">{{ row.label }}</span>
+                <span
+                  v-if="row.pct !== null"
+                  class="shrink-0 text-lg font-bold tabular-nums leading-none"
+                  :class="row.pct > 0 ? 'text-amber-600 dark:text-amber-400' : row.pct < 0 ? 'text-emerald-600 dark:text-emerald-400' : 'text-gray-400'"
+                >{{ row.pct > 0 ? '▲' : row.pct < 0 ? '▼' : '—' }} {{ row.pct >= 0 ? '+' : '' }}{{ row.pct.toFixed(1) }}%</span>
+                <span v-else class="shrink-0 text-sm text-gray-400">数据不足</span>
+              </div>
+              <div class="mt-2 space-y-1.5">
+                <div class="flex items-center gap-2">
+                  <span class="w-14 shrink-0 text-[11px] text-gray-400">{{ row.curLabel }}</span>
+                  <div class="h-2 flex-1 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
+                    <div
+                      class="h-full rounded-full transition-all duration-500"
+                      :class="row.pct !== null && row.pct > 0 ? 'bg-amber-500' : 'bg-emerald-500'"
+                      :style="{ width: Math.max(2, (row.cur / Math.max(row.cur, row.prev, 1)) * 100) + '%' }"
+                    ></div>
+                  </div>
+                  <span class="w-24 shrink-0 text-right text-xs font-semibold tabular-nums text-gray-700 dark:text-gray-200">{{ formatBytes(row.cur) }}</span>
+                </div>
+                <div class="flex items-center gap-2">
+                  <span class="w-14 shrink-0 text-[11px] text-gray-400">{{ row.prevLabel }}</span>
+                  <div class="h-2 flex-1 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
+                    <div
+                      class="h-full rounded-full bg-gray-300 transition-all duration-500 dark:bg-gray-600"
+                      :style="{ width: row.prevCovered ? Math.max(2, (row.prev / Math.max(row.cur, row.prev, 1)) * 100) + '%' : '0%' }"
+                    ></div>
+                  </div>
+                  <span class="w-24 shrink-0 text-right text-xs tabular-nums text-gray-400">{{ row.prevCovered ? formatBytes(row.prev) : '暂无数据' }}</span>
+                </div>
+              </div>
+              <p v-if="row.pct === null" class="mt-1.5 text-[11px] text-gray-400">上期已记录 {{ row.prevCovered }}/{{ row.days }} 天，攒够后自动算环比</p>
             </div>
           </div>
-          <div class="mt-3 flex items-center gap-1.5 text-[11px] text-gray-400">
-            <span>少</span>
-            <span class="h-3 w-3 rounded-[3px] bg-gray-200 dark:bg-gray-700"></span>
-            <span class="h-3 w-3 rounded-[3px] bg-emerald-200 dark:bg-emerald-500/30"></span>
-            <span class="h-3 w-3 rounded-[3px] bg-emerald-300 dark:bg-emerald-500/50"></span>
-            <span class="h-3 w-3 rounded-[3px] bg-emerald-400 dark:bg-emerald-500/70"></span>
-            <span class="h-3 w-3 rounded-[3px] bg-emerald-600"></span>
-            <span>多</span>
-            <span class="ml-3 flex items-center gap-1.5"><span class="h-3 w-3 rounded-[3px] bg-emerald-300 ring-2 ring-amber-500"></span>异常偏高</span>
-            <span class="ml-auto">近 30 天</span>
-          </div>
+          <p v-else class="text-sm leading-relaxed text-gray-400">环比数据记录中，攒够两天快照后这里会显示日、周环比。</p>
+            </div>
         </div>
       </div>
       <div v-show="inPage('forecast') && !isSectionHidden('forecast')" :style="{ order: sectionOrderIndex('forecast') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
         <button class="flex w-full items-center gap-2 px-4 py-3 text-left sm:gap-3 sm:px-5 sm:py-3.5" @click="toggleSection('forecast')">
-          <span class="shrink-0 whitespace-nowrap text-[15px] font-semibold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">流量耗尽预测</span>
+          <span class="shrink-0 whitespace-nowrap text-[15px] font-semibold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">预测与日历</span>
           <span class="ml-auto min-w-0 break-words text-right text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.forecast }}</span>
           <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.forecast }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
         </button>
         <div v-show="isDashboard || openSections.forecast" class="px-4 pb-4 sm:px-5">
+            <div class="mb-3 inline-flex rounded-full bg-gray-100 p-0.5 dark:bg-gray-800">
+              <button class="rounded-full px-3.5 py-1 text-xs transition-colors" :class="forecastHeatTab === 'forecast' ? 'bg-white font-medium text-gray-800 shadow-sm dark:bg-gray-700 dark:text-white' : 'text-gray-500 dark:text-gray-400'" @click="forecastHeatTab = 'forecast'">流量耗尽预测</button>
+              <button class="rounded-full px-3.5 py-1 text-xs transition-colors" :class="forecastHeatTab === 'heatmap' ? 'bg-white font-medium text-gray-800 shadow-sm dark:bg-gray-700 dark:text-white' : 'text-gray-500 dark:text-gray-400'" @click="forecastHeatTab = 'heatmap'">流量日历</button>
+            </div>
+            <div v-show="forecastHeatTab === 'forecast'">
           <div v-if="forecasts.length" class="space-y-1">
             <div
               v-for="row in forecasts"
@@ -1659,6 +1627,39 @@ watch(
             </div>
           </div>
           <p v-else class="text-sm leading-relaxed text-gray-400">预测数据记录中，攒够两天快照后这里会按各订阅日均用量估算耗尽日期。</p>
+            </div>
+            <div v-show="forecastHeatTab === 'heatmap'">
+          <div class="flex justify-center gap-1.5 overflow-x-auto pb-1">
+            <div v-for="(week, wi) in heatmap.weeks" :key="wi" class="flex shrink-0 flex-col gap-1.5">
+              <div
+                v-for="cell in week"
+                :key="cell.key"
+                class="h-[18px] w-[18px] rounded-[5px]"
+                :class="[
+                  cell.future ? 'bg-transparent' :
+                  cell.level === -1 ? 'bg-gray-100 dark:bg-gray-800/60' :
+                  cell.level === 0 ? 'bg-gray-200 dark:bg-gray-700' :
+                  cell.level === 1 ? 'bg-emerald-200 dark:bg-emerald-500/30' :
+                  cell.level === 2 ? 'bg-emerald-300 dark:bg-emerald-500/50' :
+                  cell.level === 3 ? 'bg-emerald-400 dark:bg-emerald-500/70' : 'bg-emerald-600',
+                  cell.anomaly ? 'ring-2 ring-amber-500 ring-offset-1 dark:ring-offset-gray-900' : ''
+                ]"
+                :title="cell.bytes !== undefined ? `${cell.label}：${formatBytes(cell.bytes)}${cell.anomaly ? '（异常偏高）' : ''}` : `${cell.label}：无数据`"
+              ></div>
+            </div>
+          </div>
+          <div class="mt-3 flex items-center gap-1.5 text-[11px] text-gray-400">
+            <span>少</span>
+            <span class="h-3 w-3 rounded-[3px] bg-gray-200 dark:bg-gray-700"></span>
+            <span class="h-3 w-3 rounded-[3px] bg-emerald-200 dark:bg-emerald-500/30"></span>
+            <span class="h-3 w-3 rounded-[3px] bg-emerald-300 dark:bg-emerald-500/50"></span>
+            <span class="h-3 w-3 rounded-[3px] bg-emerald-400 dark:bg-emerald-500/70"></span>
+            <span class="h-3 w-3 rounded-[3px] bg-emerald-600"></span>
+            <span>多</span>
+            <span class="ml-3 flex items-center gap-1.5"><span class="h-3 w-3 rounded-[3px] bg-emerald-300 ring-2 ring-amber-500"></span>异常偏高</span>
+            <span class="ml-auto">近 30 天</span>
+          </div>
+            </div>
         </div>
       </div>
     </div>

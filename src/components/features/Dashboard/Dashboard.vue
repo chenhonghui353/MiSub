@@ -517,7 +517,7 @@ const handleSaveNode = () => {
   </div>
   <div v-else class="mx-auto flex w-full max-w-(--breakpoint-xl) flex-col gap-4 px-4 py-5 sm:px-6 sm:py-7 lg:flex-row lg:gap-8 lg:px-8">
     <!-- 侧边栏分类导航 -->
-    <aside class="shrink-0 lg:w-52">
+    <aside class="sticky top-0 z-30 -mx-4 shrink-0 bg-[#eef7f5]/85 px-4 py-2 backdrop-blur dark:bg-gray-950/80 sm:-mx-6 sm:px-6 lg:static lg:mx-0 lg:w-52 lg:bg-transparent lg:p-0 lg:backdrop-blur-none dark:lg:bg-transparent">
       <nav class="flex gap-1.5 overflow-x-auto pb-1 lg:sticky lg:top-8 lg:flex-col lg:overflow-visible lg:rounded-3xl lg:bg-white/80 lg:p-2 lg:ring-1 lg:ring-black/5 lg:dark:bg-gray-900/70 lg:dark:ring-white/5 [-ms-overflow-style:none] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
         <button
           v-for="item in NAV_ITEMS"
@@ -652,7 +652,7 @@ const handleSaveNode = () => {
     </div>
 
     <!-- 订阅组与生成链接 -->
-    <div v-show="activeView === 'profiles'" class="grid grid-cols-1 items-start gap-6 lg:grid-cols-2">
+    <div v-show="activeView === 'profiles'" class="grid grid-cols-1 items-start gap-4 sm:gap-6 xl:grid-cols-2">
         <ProfilePanel 
           :profiles="profiles"
           @add="handleAddProfile"

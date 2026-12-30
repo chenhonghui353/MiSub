@@ -78,7 +78,7 @@ describe('compact layout (首屏压缩 / 工具栏两行)', () => {
     // v-show 隐藏的部件根节点带 display:none，按部件根节点查可见标题
     const visibleTitles = (wrapper) => {
       const grid = wrapper.findAll('div').find((d) =>
-        [...d.element.children].filter((el) => el.querySelector(':scope > button')).length >= 8);
+        [...d.element.children].filter((el) => el.querySelector(':scope > button')).length >= 6);
       const roots = grid ? [...grid.element.children] : [];
       return roots
         .filter((el) => el.style.display !== 'none')
@@ -86,11 +86,11 @@ describe('compact layout (首屏压缩 / 工具栏两行)', () => {
         .filter(Boolean);
     };
     expect(visibleTitles(home)).toContain('各订阅流量使用率');
-    expect(visibleTitles(home)).not.toContain('订阅流量排行');
+    expect(visibleTitles(home)).not.toContain('排行与环比');
     expect(visibleTitles(home)).not.toContain('用量速率表');
-    expect(visibleTitles(analysis)).toContain('订阅流量排行');
+    expect(visibleTitles(analysis)).toContain('排行与环比');
     expect(visibleTitles(analysis)).toContain('用量速率表');
-    expect(visibleTitles(analysis)).toContain('流量耗尽预测');
+    expect(visibleTitles(analysis)).toContain('预测与日历');
     expect(visibleTitles(analysis)).not.toContain('各订阅流量使用率');
     expect(homeSections.length).toBeGreaterThan(0);
   });
