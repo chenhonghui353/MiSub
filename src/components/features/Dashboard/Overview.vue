@@ -670,6 +670,20 @@ const todayPeak = computed(() => props.periodUsage?.todayPeak || null);
 
 // 用量速率表：最近 1 / 3 小时平均速率 + 今日峰值小时（复用时段统计数据，零额外请求）
 const usageRates = computed(() => props.periodUsage?.rates || null);
+// 逐订阅速率明细：今日累计横条 + 近1小时速率，箭头表示近1小时比近3小时平均更快/更慢
+const ratePerSub = computed(() => {
+  const rows = usageRates.value?.perSub || [];
+  const maxToday = Math.max(...rows.map((r) => r.todayBytes), 1);
+  return rows.map((row) => ({
+    ...row,
+    width: Math.max(2, Math.round((row.todayBytes / maxToday) * 100)),
+    trend: row.last3hBytesPerHour <= 0
+      ? (row.last1hBytesPerHour > 0 ? 'up' : 'flat')
+      : row.last1hBytesPerHour > row.last3hBytesPerHour * 1.2 ? 'up'
+        : row.last1hBytesPerHour < row.last3hBytesPerHour * 0.8 ? 'down' : 'flat',
+  }));
+});
+
 const rateCards = computed(() => [
   {
     key: 'last1h',
@@ -1387,8 +1401,28 @@ watch(
               </template>
             </div>
           </div>
+          <div v-if="ratePerSub.length" class="mt-4 space-y-2.5">
+            <div class="flex items-center gap-2 text-[11px] text-gray-400">
+              <span class="min-w-0 flex-1">逐订阅</span>
+              <span class="w-28 shrink-0 text-right sm:w-36">近1小时</span>
+              <span class="w-24 shrink-0 text-right sm:w-32">今日累计</span>
+            </div>
+            <div v-for="row in ratePerSub" :key="row.id" class="flex items-center gap-2">
+              <span v-if="getSubColor(row.id)" class="h-2 w-2 shrink-0 rounded-full" :style="{ background: getSubColor(row.id) }"></span>
+              <span class="min-w-0 flex-1 truncate text-[13px] font-medium text-gray-700 dark:text-gray-200">{{ row.name || '未命名' }}</span>
+              <span class="w-28 shrink-0 whitespace-nowrap text-right text-[13px] tabular-nums text-gray-600 dark:text-gray-300 sm:w-36">
+                {{ formatBytes(row.last1hBytesPerHour) }}/小时
+                <span v-if="row.trend === 'up'" class="font-semibold text-amber-600 dark:text-amber-400" title="比近3小时平均更快">↑</span>
+                <span v-else-if="row.trend === 'down'" class="text-emerald-600 dark:text-emerald-400" title="比近3小时平均更慢">↓</span>
+              </span>
+              <span class="relative w-24 shrink-0 overflow-hidden rounded-md bg-gray-50 px-1.5 py-0.5 text-right text-[13px] font-semibold tabular-nums text-gray-800 dark:bg-white/5 dark:text-gray-100 sm:w-32">
+                <span class="absolute inset-y-0 left-0 rounded-md opacity-15" :style="{ width: row.width + '%', backgroundColor: getSubColor(row.id) || '#0f766e' }"></span>
+                <span class="relative">{{ formatBytes(row.todayBytes) }}</span>
+              </span>
+            </div>
+          </div>
           <p class="mt-3 text-[11px] leading-relaxed tabular-nums text-gray-400">
-            按小时快照逐订阅做差计算（重置与新订阅存量不计）<span v-if="usageRates?.lastRecordAt"> · 最近记录 {{ formatPeriodRecordTime(usageRates.lastRecordAt) }}</span>
+            按每 20 分钟快照逐订阅做差计算（重置与新订阅存量不计）<span v-if="usageRates?.lastRecordAt"> · 最近记录 {{ formatPeriodRecordTime(usageRates.lastRecordAt) }}</span>
           </p>
         </div>
       </div>

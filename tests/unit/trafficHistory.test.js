@@ -255,6 +255,22 @@ describe('traffic period usage', () => {
     expect(result.rates.last3h).toBeNull(); // 3 小时窗口只记录 1 小时，不足一半
   });
 
+  it('computes per-subscription rates and today totals', () => {
+    const entries = [
+      { ts: beijingTimestamp('2026-12-27', 8, 0), totalUsed: 1000,
+        subs: { a: { name: '机场A', used: 600 }, b: { name: '机场B', used: 400 } } },
+      { ts: beijingTimestamp('2026-12-27', 9, 0), totalUsed: 2200,
+        subs: { a: { name: '机场A', used: 1500 }, b: { name: '机场B', used: 700 } } },
+      { ts: beijingTimestamp('2026-12-27', 10, 0), totalUsed: 2800,
+        subs: { a: { name: '机场A', used: 1800 }, b: { name: '机场B', used: 1000 } } },
+    ];
+    const result = aggregatePeriodUsage(entries, beijingTimestamp('2026-12-27', 10, 30));
+    expect(result.rates.perSub).toEqual([
+      { id: 'a', name: '机场A', last1hBytesPerHour: 300, last3hBytesPerHour: 400, todayBytes: 1200 },
+      { id: 'b', name: '机场B', last1hBytesPerHour: 300, last3hBytesPerHour: 200, todayBytes: 600 },
+    ]);
+  });
+
   it('deletes legacy region distribution caches', async () => {
     const deleted = [];
     await cleanupLegacyKvCache({

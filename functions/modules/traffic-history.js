@@ -159,11 +159,11 @@ function createRange(key, label, startKey, endKey, now) {
 // 两次快照间的真实用量：只对前后都存在的订阅逐个做差。
 // 新加入订阅的存量已用只建基线、不算当天用量；被删订阅也不影响差值；
 // 单个订阅重置（负差）忽略该订阅。任一快照缺订阅明细时返回 null。
-export function snapshotUsageDiff(current, previous) {
+export function snapshotPerSubDiffs(current, previous) {
   const curSubs = current?.subs;
   const prevSubs = previous?.subs;
   if (!curSubs || !prevSubs || typeof curSubs !== 'object' || typeof prevSubs !== 'object') return null;
-  let diff = 0;
+  const diffs = {};
   let common = 0;
   for (const [id, cur] of Object.entries(curSubs)) {
     const prev = prevSubs[id];
@@ -172,9 +172,15 @@ export function snapshotUsageDiff(current, previous) {
     const prevUsed = Number(prev?.used);
     if (!Number.isFinite(curUsed) || !Number.isFinite(prevUsed)) continue;
     common++;
-    if (curUsed > prevUsed) diff += curUsed - prevUsed;
+    diffs[id] = { name: String(cur?.name || ''), bytes: Math.max(0, curUsed - prevUsed) };
   }
-  return common ? diff : null;
+  return common ? diffs : null;
+}
+
+export function snapshotUsageDiff(current, previous) {
+  const diffs = snapshotPerSubDiffs(current, previous);
+  if (!diffs) return null;
+  return Object.values(diffs).reduce((sum, d) => sum + d.bytes, 0);
 }
 
 /**
@@ -212,6 +218,48 @@ export function computeUsageRates(intervals = [], lastRecordAt = null) {
   return result;
 }
 
+/**
+ * 逐订阅速率：近 1 / 3 小时平均速率 + 今日累计用量。
+ * 与总速率共用同一批已过滤区间，区间与窗口部分重叠时按时长比例计入。
+ */
+export function computePerSubRates(intervals = [], lastRecordAt = null, todayStartTs = null) {
+  if (!lastRecordAt || !intervals.length) return [];
+  const bySub = new Map();
+  const windows = [['last1h', HOUR_MS], ['last3h', 3 * HOUR_MS]];
+  for (const interval of intervals) {
+    if (!interval.perSub) continue;
+    const intervalMs = interval.end - interval.start;
+    if (intervalMs <= 0) continue;
+    for (const [id, info] of Object.entries(interval.perSub)) {
+      if (!bySub.has(id)) {
+        bySub.set(id, { id, name: info.name || '', last1hBytes: 0, last3hBytes: 0, todayBytes: 0, recordedMs: 0 });
+      }
+      const row = bySub.get(id);
+      if (info.name) row.name = info.name;
+      for (const [key, windowMs] of windows) {
+        const overlapMs = Math.min(interval.end, lastRecordAt) - Math.max(interval.start, lastRecordAt - windowMs);
+        if (overlapMs > 0) row[`${key}Bytes`] += info.bytes * (overlapMs / intervalMs);
+      }
+      if (todayStartTs) {
+        const overlapMs = Math.min(interval.end, lastRecordAt) - Math.max(interval.start, todayStartTs);
+        if (overlapMs > 0) row.todayBytes += info.bytes * (overlapMs / intervalMs);
+      }
+      const recentMs = Math.min(interval.end, lastRecordAt) - Math.max(interval.start, lastRecordAt - 3 * HOUR_MS);
+      if (recentMs > 0) row.recordedMs += recentMs;
+    }
+  }
+  return [...bySub.values()]
+    .map((row) => ({
+      id: row.id,
+      name: row.name,
+      last1hBytesPerHour: Math.round(row.last1hBytes),
+      last3hBytesPerHour: Math.round(row.last3hBytes / 3),
+      todayBytes: Math.round(row.todayBytes),
+    }))
+    .filter((row) => row.todayBytes > 0 || row.last3hBytesPerHour > 0)
+    .sort((a, b) => b.todayBytes - a.todayBytes || b.last1hBytesPerHour - a.last1hBytesPerHour);
+}
+
 export function aggregatePeriodUsage(entries = [], now = Date.now()) {
   const normalized = (Array.isArray(entries) ? entries : [])
     .filter((entry) => Number.isFinite(Number(entry?.ts)) && Number.isFinite(Number(entry?.totalUsed)))
@@ -240,12 +288,15 @@ export function aggregatePeriodUsage(entries = [], now = Date.now()) {
     const previous = normalized[i - 1];
     const current = normalized[i];
     const intervalMs = current.ts - previous.ts;
-    const perSubDiff = snapshotUsageDiff(current, previous);
+    const perSub = snapshotPerSubDiffs(current, previous);
+    const perSubDiff = perSub
+      ? Object.values(perSub).reduce((sum, d) => sum + d.bytes, 0)
+      : null;
     const diff = perSubDiff === null ? current.totalUsed - previous.totalUsed : perSubDiff;
 
     // 流量重置、套餐变更或长时间缺失时不猜测分配，避免把未知用量摊到错误时段。
     if (intervalMs <= 0 || intervalMs > MAX_ALLOCATION_INTERVAL_MS || diff < 0) continue;
-    validIntervals.push({ start: previous.ts, end: current.ts, bytes: diff });
+    validIntervals.push({ start: previous.ts, end: current.ts, bytes: diff, perSub });
 
     let cursor = previous.ts;
     while (cursor < current.ts) {
@@ -362,9 +413,16 @@ export function aggregatePeriodUsage(entries = [], now = Date.now()) {
         peakBytes: peak ? Math.round(peak.bytes) : 0,
       };
     })(),
-    rates: computeUsageRates(
-      validIntervals,
-      normalized[normalized.length - 1]?.ts || null,
-    ),
+    rates: {
+      ...computeUsageRates(
+        validIntervals,
+        normalized[normalized.length - 1]?.ts || null,
+      ),
+      perSub: computePerSubRates(
+        validIntervals,
+        normalized[normalized.length - 1]?.ts || null,
+        beijingDateStartTimestamp(today),
+      ),
+    },
   };
 }
