@@ -235,7 +235,7 @@ describe('traffic period usage', () => {
     expect(gapped.rates.last1h).toBeNull();
     expect(gapped.rates.last3h).toBeNull();
 
-    expect(computeUsageRates([], null)).toEqual({ last1h: null, last3h: null, lastRecordAt: null });
+    expect(computeUsageRates([], null)).toEqual({ last1h: null, last3h: null, last6h: null, lastRecordAt: null });
   });
 
   it('excludes new-subscription baseline and resets from rates', () => {
@@ -265,9 +265,10 @@ describe('traffic period usage', () => {
         subs: { a: { name: '机场A', used: 1800 }, b: { name: '机场B', used: 1000 } } },
     ];
     const result = aggregatePeriodUsage(entries, beijingTimestamp('2026-12-27', 10, 30));
+    // 只有 2 小时记录：3/6 小时窗口按实际记录时长折算速率
     expect(result.rates.perSub).toEqual([
-      { id: 'a', name: '机场A', last1hBytesPerHour: 300, last3hBytesPerHour: 400, todayBytes: 1200 },
-      { id: 'b', name: '机场B', last1hBytesPerHour: 300, last3hBytesPerHour: 200, todayBytes: 600 },
+      { id: 'a', name: '机场A', last1hBytesPerHour: 300, last3hBytesPerHour: 600, last6hBytesPerHour: 600, todayBytes: 1200 },
+      { id: 'b', name: '机场B', last1hBytesPerHour: 300, last3hBytesPerHour: 300, last6hBytesPerHour: 300, todayBytes: 600 },
     ]);
   });
 

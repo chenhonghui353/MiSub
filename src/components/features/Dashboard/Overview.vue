@@ -677,8 +677,8 @@ const ratePerSub = computed(() => {
   return rows.map((row) => ({
     ...row,
     width: Math.max(2, Math.round((row.todayBytes / maxToday) * 100)),
-    trend: row.last3hBytesPerHour <= 0
-      ? (row.last1hBytesPerHour > 0 ? 'up' : 'flat')
+    trend: !row.last3hBytesPerHour || row.last1hBytesPerHour === null
+      ? 'flat'
       : row.last1hBytesPerHour > row.last3hBytesPerHour * 1.2 ? 'up'
         : row.last1hBytesPerHour < row.last3hBytesPerHour * 0.8 ? 'down' : 'flat',
   }));
@@ -694,6 +694,11 @@ const rateCards = computed(() => [
     key: 'last3h',
     label: '最近 3 小时',
     rate: usageRates.value?.last3h || null,
+  },
+  {
+    key: 'last6h',
+    label: '最近 6 小时',
+    rate: usageRates.value?.last6h || null,
   },
 ]);
 
@@ -1369,7 +1374,7 @@ watch(
           <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.rate }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
         </button>
         <div v-show="isDashboard || openSections.rate" class="px-4 pb-4 sm:px-5">
-          <div class="grid grid-cols-2 gap-3 sm:grid-cols-3">
+          <div class="grid grid-cols-2 gap-3">
             <div v-for="card in rateCards" :key="card.key" class="min-w-0 rounded-2xl bg-gray-50 px-3 py-3 dark:bg-white/5">
               <p class="whitespace-nowrap text-[11px] text-gray-400">{{ card.label }}平均</p>
               <template v-if="card.rate">
@@ -1385,7 +1390,7 @@ watch(
                 <p class="mt-1 text-[11px] leading-relaxed text-gray-400">小时记录攒够后自动计算</p>
               </template>
             </div>
-            <div class="col-span-2 min-w-0 rounded-2xl bg-teal-50/80 px-3 py-3 dark:bg-teal-500/10 sm:col-span-1">
+            <div class="min-w-0 rounded-2xl bg-teal-50/80 px-3 py-3 dark:bg-teal-500/10">
               <p class="whitespace-nowrap text-[11px] text-gray-400">今日峰值小时</p>
               <template v-if="todayPeak?.peakHour !== null && todayPeak?.peakHour !== undefined">
                 <p class="mt-1 whitespace-nowrap text-sm font-bold leading-snug tabular-nums tracking-tight text-teal-700 dark:text-teal-300 sm:text-lg">
@@ -1401,24 +1406,25 @@ watch(
               </template>
             </div>
           </div>
-          <div v-if="ratePerSub.length" class="mt-4 space-y-2.5">
+          <div v-if="ratePerSub.length" class="mt-4 space-y-3">
             <div class="flex items-center gap-2 text-[11px] text-gray-400">
               <span class="min-w-0 flex-1">逐订阅</span>
-              <span class="w-28 shrink-0 text-right sm:w-36">近1小时</span>
-              <span class="w-24 shrink-0 text-right sm:w-32">今日累计</span>
+              <span class="shrink-0">今日累计</span>
             </div>
-            <div v-for="row in ratePerSub" :key="row.id" class="flex items-center gap-2">
-              <span v-if="getSubColor(row.id)" class="h-2 w-2 shrink-0 rounded-full" :style="{ background: getSubColor(row.id) }"></span>
-              <span class="min-w-0 flex-1 truncate text-[13px] font-medium text-gray-700 dark:text-gray-200">{{ row.name || '未命名' }}</span>
-              <span class="w-28 shrink-0 whitespace-nowrap text-right text-[13px] tabular-nums text-gray-600 dark:text-gray-300 sm:w-36">
-                {{ formatBytes(row.last1hBytesPerHour) }}/小时
-                <span v-if="row.trend === 'up'" class="font-semibold text-amber-600 dark:text-amber-400" title="比近3小时平均更快">↑</span>
-                <span v-else-if="row.trend === 'down'" class="text-emerald-600 dark:text-emerald-400" title="比近3小时平均更慢">↓</span>
-              </span>
-              <span class="relative w-24 shrink-0 overflow-hidden rounded-md bg-gray-50 px-1.5 py-0.5 text-right text-[13px] font-semibold tabular-nums text-gray-800 dark:bg-white/5 dark:text-gray-100 sm:w-32">
-                <span class="absolute inset-y-0 left-0 rounded-md opacity-15" :style="{ width: row.width + '%', backgroundColor: getSubColor(row.id) || '#0f766e' }"></span>
-                <span class="relative">{{ formatBytes(row.todayBytes) }}</span>
-              </span>
+            <div v-for="row in ratePerSub" :key="row.id">
+              <div class="flex items-center gap-2">
+                <span v-if="getSubColor(row.id)" class="h-2 w-2 shrink-0 rounded-full" :style="{ background: getSubColor(row.id) }"></span>
+                <span class="min-w-0 flex-1 truncate text-[13px] font-medium text-gray-700 dark:text-gray-200">{{ row.name || '未命名' }}</span>
+                <span class="relative w-24 shrink-0 overflow-hidden rounded-md bg-gray-50 px-1.5 py-0.5 text-right text-[13px] font-semibold tabular-nums text-gray-800 dark:bg-white/5 dark:text-gray-100 sm:w-32">
+                  <span class="absolute inset-y-0 left-0 rounded-md opacity-15" :style="{ width: row.width + '%', backgroundColor: getSubColor(row.id) || '#0f766e' }"></span>
+                  <span class="relative">{{ formatBytes(row.todayBytes) }}</span>
+                </span>
+              </div>
+              <p class="mt-0.5 whitespace-nowrap text-[12px] tabular-nums text-gray-500 dark:text-gray-400">
+                近1小时 {{ row.last1hBytesPerHour === null ? '—' : formatBytes(row.last1hBytesPerHour) + '/小时' }}<span v-if="row.trend === 'up'" class="font-semibold text-amber-600 dark:text-amber-400" title="比近3小时平均更快"> ↑</span><span v-else-if="row.trend === 'down'" class="text-emerald-600 dark:text-emerald-400" title="比近3小时平均更慢"> ↓</span>
+                · 近3小时 {{ row.last3hBytesPerHour === null ? '—' : formatBytes(row.last3hBytesPerHour) + '/小时' }}
+                · 近6小时 {{ row.last6hBytesPerHour === null ? '—' : formatBytes(row.last6hBytesPerHour) + '/小时' }}
+              </p>
             </div>
           </div>
           <p class="mt-3 text-[11px] leading-relaxed tabular-nums text-gray-400">

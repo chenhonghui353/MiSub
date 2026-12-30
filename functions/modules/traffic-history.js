@@ -184,16 +184,16 @@ export function snapshotUsageDiff(current, previous) {
 }
 
 /**
- * 最近 1 / 3 小时平均用量速率。
+ * 最近 1 / 3 / 6 小时平均用量速率。
  * intervals 为已通过口径过滤的相邻快照区间（逐订阅做差、重置/新订阅基线已排除、
  * 间隔超过 4 小时不计）。以最后一条记录时间为终点往前取窗口，区间与窗口
  * 部分重叠时按时长比例计入；窗口内已记录时长不足一半时返回 null，
  * 前端显示「数据积累中」，不编造速率。
  */
 export function computeUsageRates(intervals = [], lastRecordAt = null) {
-  const result = { last1h: null, last3h: null, lastRecordAt };
+  const result = { last1h: null, last3h: null, last6h: null, lastRecordAt };
   if (!lastRecordAt || !intervals.length) return result;
-  for (const [key, windowMs] of [['last1h', HOUR_MS], ['last3h', 3 * HOUR_MS]]) {
+  for (const [key, windowMs] of [['last1h', HOUR_MS], ['last3h', 3 * HOUR_MS], ['last6h', 6 * HOUR_MS]]) {
     const windowStart = lastRecordAt - windowMs;
     let bytes = 0;
     let recordedMs = 0;
@@ -219,45 +219,54 @@ export function computeUsageRates(intervals = [], lastRecordAt = null) {
 }
 
 /**
- * 逐订阅速率：近 1 / 3 小时平均速率 + 今日累计用量。
+ * 逐订阅速率：近 1 / 3 / 6 小时平均速率 + 今日累计用量。速率按窗口内实际记录时长折算，
+ * 记录不足 20 分钟的窗口返回 null，前端显示「—」。
  * 与总速率共用同一批已过滤区间，区间与窗口部分重叠时按时长比例计入。
  */
 export function computePerSubRates(intervals = [], lastRecordAt = null, todayStartTs = null) {
   if (!lastRecordAt || !intervals.length) return [];
   const bySub = new Map();
-  const windows = [['last1h', HOUR_MS], ['last3h', 3 * HOUR_MS]];
+  const windows = [['last1h', HOUR_MS], ['last3h', 3 * HOUR_MS], ['last6h', 6 * HOUR_MS]];
   for (const interval of intervals) {
     if (!interval.perSub) continue;
     const intervalMs = interval.end - interval.start;
     if (intervalMs <= 0) continue;
     for (const [id, info] of Object.entries(interval.perSub)) {
       if (!bySub.has(id)) {
-        bySub.set(id, { id, name: info.name || '', last1hBytes: 0, last3hBytes: 0, todayBytes: 0, recordedMs: 0 });
+        bySub.set(id, { id, name: info.name || '', todayBytes: 0, bytes: {}, recordedMs: {} });
       }
       const row = bySub.get(id);
       if (info.name) row.name = info.name;
       for (const [key, windowMs] of windows) {
         const overlapMs = Math.min(interval.end, lastRecordAt) - Math.max(interval.start, lastRecordAt - windowMs);
-        if (overlapMs > 0) row[`${key}Bytes`] += info.bytes * (overlapMs / intervalMs);
+        if (overlapMs > 0) {
+          row.bytes[key] = (row.bytes[key] || 0) + info.bytes * (overlapMs / intervalMs);
+          row.recordedMs[key] = (row.recordedMs[key] || 0) + overlapMs;
+        }
       }
       if (todayStartTs) {
         const overlapMs = Math.min(interval.end, lastRecordAt) - Math.max(interval.start, todayStartTs);
         if (overlapMs > 0) row.todayBytes += info.bytes * (overlapMs / intervalMs);
       }
-      const recentMs = Math.min(interval.end, lastRecordAt) - Math.max(interval.start, lastRecordAt - 3 * HOUR_MS);
-      if (recentMs > 0) row.recordedMs += recentMs;
     }
   }
+  const rateOf = (row, key) => {
+    const recordedMs = row.recordedMs[key] || 0;
+    if (recordedMs < 20 * 60 * 1000) return null;
+    return Math.round((row.bytes[key] || 0) / (recordedMs / HOUR_MS));
+  };
   return [...bySub.values()]
     .map((row) => ({
       id: row.id,
       name: row.name,
-      last1hBytesPerHour: Math.round(row.last1hBytes),
-      last3hBytesPerHour: Math.round(row.last3hBytes / 3),
+      last1hBytesPerHour: rateOf(row, 'last1h'),
+      last3hBytesPerHour: rateOf(row, 'last3h'),
+      last6hBytesPerHour: rateOf(row, 'last6h'),
       todayBytes: Math.round(row.todayBytes),
     }))
-    .filter((row) => row.todayBytes > 0 || row.last3hBytesPerHour > 0)
-    .sort((a, b) => b.todayBytes - a.todayBytes || b.last1hBytesPerHour - a.last1hBytesPerHour);
+    .filter((row) => row.todayBytes > 0 || (row.last6hBytesPerHour || 0) > 0)
+    .sort((a, b) => b.todayBytes - a.todayBytes
+      || (b.last1hBytesPerHour || 0) - (a.last1hBytesPerHour || 0));
 }
 
 export function aggregatePeriodUsage(entries = [], now = Date.now()) {
