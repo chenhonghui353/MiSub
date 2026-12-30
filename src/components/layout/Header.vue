@@ -20,31 +20,31 @@ const emit = defineEmits(['logout']);
     <!-- iOS状态栏背景遮罩层 -->
     <div class="ios-status-bar-overlay"></div>
     
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
+    <div class="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
       <!-- 添加iOS适配层 -->
       <div class="pt-safe-top">
-        <div class="flex justify-between items-center h-16 md:h-20">
-        <div class="flex items-center">
+        <div class="flex justify-between items-center gap-2 h-16 md:h-20">
+        <div class="flex shrink-0 items-center">
           <svg width="32" height="32" viewBox="0 0 128 128" xmlns="http://www.w3.org/2000/svg" class="text-indigo-600 dark:text-indigo-400">
             <path fill="currentColor" d="M64 128a64 64 0 1 1 64-64a64.07 64.07 0 0 1-64 64Zm0-122a58 58 0 1 0 58 58A58.07 58.07 0 0 0 64 6Z"/>
             <path fill="currentColor" d="M64 100a36 36 0 1 1 36-36a36 36 0 0 1-36 36Zm0-66a30 30 0 1 0 30 30a30 30 0 0 0-30-30Z"/>
             <path fill="currentColor" d="M64 78a14 14 0 1 1 14-14a14 14 0 0 1-14 14Zm0-22a8 8 0 1 0 8 8a8 8 0 0 0-8-8Z"/>
           </svg>
-          <span class="ml-3 text-xl font-bold tracking-wide text-gray-800 dark:text-white">MISUB</span>
+          <span class="ml-2 text-lg font-bold sm:ml-3 sm:text-xl tracking-wide text-gray-800 dark:text-white">MISUB</span>
           <span class="ml-3 hidden sm:inline-flex items-center rounded-full bg-indigo-50 dark:bg-indigo-950/60 px-2.5 py-1 text-xs font-medium text-indigo-700 dark:text-indigo-300 ring-1 ring-inset ring-indigo-100 dark:ring-indigo-900">订阅管理</span>
         </div>
         
-        <div v-if="isLoggedIn" class="flex items-center space-x-2 sm:space-x-3">
+        <div v-if="isLoggedIn" class="flex min-w-0 items-center space-x-1 sm:space-x-3">
           <!-- PWA安装按钮 -->
           <div class="flex-shrink-0">
             <PWAInstallPrompt />
           </div>
           
-          <button @click="uiStore.show()" class="text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-white smooth-all hover:scale-110 p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800" title="设置">
+          <button @click="uiStore.show()" class="header-icon-btn text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-white smooth-all hover:scale-110 p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 sm:p-2" title="设置">
             <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z" /><path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" /></svg>
           </button>
           <ThemeToggle :theme="theme" @toggle="toggleTheme" />
-          <button @click="emit('logout')" class="text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-white smooth-all hover:scale-110 p-2 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800" title="登出">
+          <button @click="emit('logout')" class="header-icon-btn text-gray-500 dark:text-gray-400 hover:text-gray-700 dark:hover:text-white smooth-all hover:scale-110 p-1.5 rounded-lg hover:bg-gray-100 dark:hover:bg-gray-800 sm:p-2" title="登出">
             <svg xmlns="http://www.w3.org/2000/svg" class="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M17 16l4-4m0 0l-4-4m4 4H7m6 4v1a3 3 0 01-3 3H6a3 3 0 01-3-3V7a3 3 0 013-3h4a3 3 0 013 3v1" /></svg>
           </button>
         </div>
@@ -122,6 +122,14 @@ const emit = defineEmits(['logout']);
       rgba(15, 23, 42, 1) 0%,
       rgba(15, 23, 42, 0.98) 100%
     );
+  }
+}
+
+/* 手机端顶栏图标按钮收窄，避免右侧登出图标被挤出屏幕 */
+@media (max-width: 640px) {
+  .header-icon-btn {
+    min-width: 36px;
+    min-height: 40px;
   }
 }
 

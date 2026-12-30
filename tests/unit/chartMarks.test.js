@@ -104,6 +104,18 @@ describe('Overview rate table + marks', () => {
     expect(text).toContain('数据积累中'); // 最近 3 小时无足够数据
     expect(text).toContain('今日峰值小时');
     expect(text).toContain('20 时');
+    // 手机端：速率卡两列、峰值整行，大数字不许省略号截断
+    const rateGrid = wrapper.findAll('div').find((d) => d.classes().includes('grid-cols-2') && d.classes().includes('sm:grid-cols-3'));
+    expect(rateGrid).toBeTruthy();
+    expect(wrapper.html()).toContain('col-span-2');
+    const bigNumbers = wrapper.findAll('p').filter((el) => el.text().includes('512.000'));
+    expect(bigNumbers.length).toBeGreaterThan(0);
+    for (const el of bigNumbers) expect(el.classes()).not.toContain('truncate');
+    // 折叠标题摘要手机端换行显示、不截断；标题不换行
+    const summaries = wrapper.findAll('span').filter((el) => el.classes().includes('break-words') && el.classes().includes('text-right'));
+    expect(summaries.length).toBeGreaterThanOrEqual(8);
+    const forecastTitle = wrapper.findAll('span').find((el) => el.text() === '流量耗尽预测');
+    expect(forecastTitle.classes()).toContain('whitespace-nowrap');
     // 最新一天是重置日，详情条注明机场名
     expect(text).toContain('甲机场 流量已重置');
     expect(wrapper.find('polygon').exists()).toBe(true);

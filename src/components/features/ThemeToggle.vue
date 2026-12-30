@@ -10,7 +10,7 @@ const { toggleTheme } = store;
 <template>
   <button
     @click="toggleTheme"
-    class="p-2 rounded-full text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
+    class="theme-toggle-btn p-1.5 sm:p-2 rounded-full text-gray-500 dark:text-gray-400 hover:bg-gray-200 dark:hover:bg-gray-700 transition-colors"
     aria-label="Toggle theme"
   >
     <div v-if="theme === 'dark'" key="dark-icon" class="transition-opacity duration-300">
@@ -25,3 +25,7 @@ const { toggleTheme } = store;
     </div>
   </button>
 </template>
+
+<style scoped>
+@media (max-width: 640px) { .theme-toggle-btn { min-width: 36px; min-height: 40px; } }
+</style>
