@@ -60,4 +60,31 @@ describe('Overview exhaustion forecast', () => {
     expect(text).toContain('数据不足');
     expect(text).toContain('近 2 天');
   });
+
+  it('shows forecast interval only for subscriptions with volatile daily usage', () => {
+    const dates = ['2026-12-23', '2026-12-24', '2026-12-25', '2026-12-26', '2026-12-27', '2026-12-28', '2026-12-29'];
+    const volatileUsed = [0, 1, 4, 5, 8, 9, 12]; // 每日 1,3,1,3,1,3 GB
+    const stableUsed = [0, 2, 4, 6, 8, 10, 12]; // 每日恒定 2 GB
+    const wrapper = mount(Overview, {
+      props: {
+        subscriptions: [sub('volatile', '波动订阅', 12), sub('stable', '平稳订阅', 12)],
+        history: dates.map((date, i) => ({
+          date,
+          subs: {
+            volatile: { used: volatileUsed[i] * GB },
+            stable: { used: stableUsed[i] * GB },
+          },
+        })),
+        periodUsage: null,
+      },
+    });
+
+    const text = wrapper.text();
+    expect(text).toContain('波动订阅');
+    expect(text).toContain('平稳订阅');
+    // 只有波动订阅显示区间行
+    expect(text.match(/快的话/g)).toHaveLength(1);
+    expect(text.match(/慢的话/g)).toHaveLength(1);
+    expect(text).toContain('按近 7 天用量波动');
+  });
 });

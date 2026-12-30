@@ -6,6 +6,7 @@ import {
   detectResetsByDate,
   normalizeAnomalyThreshold,
 } from '../../../lib/chartMarks.js';
+import { computeForecastInterval } from '../../../lib/forecastInterval.js';
 
 const props = defineProps({
   subscriptions: { type: Array, default: () => [] },
@@ -514,6 +515,8 @@ const forecasts = computed(() => {
       avgDaily: 0,
       estDays: null,
       estDate: null,
+      earliestDate: null,
+      latestDate: null,
       spanDays: 0,
       note: null,
     };
@@ -539,11 +542,19 @@ const forecasts = computed(() => {
     }
     const avgDaily = usedDiff / spanDays;
     const estDays = avgDaily > 0 ? Math.floor(traffic.remaining / avgDaily) : null;
+    // 预测区间：近 7 天逐日用量率均值 ± 1 倍标准差（样本不足/无波动时为 null，只显示预计日期）
+    const interval = computeForecastInterval(points, sub.id, {
+      remaining: traffic.remaining,
+      avgDaily,
+      cutoff,
+    });
     rows.push({
       ...base,
       avgDaily,
       estDays,
       estDate: formatEstDate(estDays),
+      earliestDate: interval ? formatEstDate(interval.earliestDays) : null,
+      latestDate: interval ? formatEstDate(interval.latestDays) : null,
       spanDays,
       note: avgDaily > 0 ? null : '近期无用量',
     });
@@ -1397,6 +1408,9 @@ watch(
               </div>
               <p class="mt-1.5 text-xs tabular-nums text-gray-400">
                 <template v-if="row.estDays !== null">预计 {{ row.estDate }} 耗尽 · </template>剩余 {{ formatBytes(row.remaining) }}<template v-if="row.avgDaily > 0"> · 日均 {{ formatBytes(row.avgDaily) }}（近 {{ row.spanDays }} 天）</template><template v-else-if="row.note === '数据不足'"> · 攒够两天快照后预测</template><template v-else-if="row.note === '流量已重置'"> · 重新积累后预测</template>
+              </p>
+              <p v-if="row.earliestDate" class="mt-0.5 text-xs tabular-nums text-gray-400">
+                按近 7 天用量波动：快的话 {{ row.earliestDate }} · 慢的话 {{ row.latestDate }}
               </p>
             </div>
           </div>

@@ -1,6 +1,7 @@
 <script setup>
 import { computed, ref } from 'vue';
 import { isLocalReportSubscription } from '../../lib/subscription-source.js';
+import { computeForecastInterval } from '../../lib/forecastInterval.js';
 
 const props = defineProps({
   misub: {
@@ -156,7 +157,16 @@ const forecast = computed(() => {
   const remaining = trafficInfo.value.remainingBytes;
   const estDays = avgDaily > 0 ? Math.floor(remaining / avgDaily) : null;
   const estDate = formatEstDate(estDays);
-  return { avgDaily, remaining, estDays, estDate };
+  // 预测区间：近 7 天逐日用量率均值 ± 1 倍标准差（样本不足/无波动时不显示）
+  const interval = computeForecastInterval(points, props.misub.id, { remaining, avgDaily, cutoff });
+  return {
+    avgDaily,
+    remaining,
+    estDays,
+    estDate,
+    earliestDate: interval ? formatEstDate(interval.earliestDays) : null,
+    latestDate: interval ? formatEstDate(interval.latestDays) : null,
+  };
 });
 
 // 该订阅的节点地区分布
@@ -279,6 +289,7 @@ const regionRows = computed(() => {
             预计 {{ forecast.estDate }} 耗尽（约 {{ forecast.estDays }} 天后）
           </p>
           <p class="mt-0.5 text-xs tabular-nums text-gray-400">日均 {{ formatBytes(forecast.avgDaily) }} · 剩余 {{ formatBytes(forecast.remaining) }}</p>
+          <p v-if="forecast.earliestDate" class="mt-0.5 text-xs tabular-nums text-gray-400">按近 7 天用量波动：快的话 {{ forecast.earliestDate }} · 慢的话 {{ forecast.latestDate }}</p>
         </template>
         <p v-else-if="forecast" class="text-xs text-gray-400">近期无用量，暂时不用担心耗尽。</p>
         <p v-else class="text-xs text-gray-400">数据记录中，攒够两天快照后开始预测。</p>
