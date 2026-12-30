@@ -655,6 +655,7 @@ const typicalChart = computed(() => {
       : '',
     baseY,
     peakHour: data.peakHour,
+    latestHour: recorded.length ? recorded[recorded.length - 1].hour : null,
     peakBytes: data.peakBytes,
     totalBytes: data.totalBytes,
     recordedMinutes: data.recordedMinutes,
@@ -662,9 +663,14 @@ const typicalChart = computed(() => {
   };
 });
 const selectedTypicalHour = ref(null);
+// 默认跟随最新记录的小时（数据刷新出新小时自动跳过去）；手动拖动后停在所选小时，
+// 切回今日曲线页签时恢复跟随
+const typicalFollowLatest = ref(true);
 const activeTypicalPoint = computed(() => {
   if (!typicalChart.value) return null;
-  const hour = selectedTypicalHour.value ?? typicalChart.value.peakHour ?? 0;
+  const hour = typicalFollowLatest.value
+    ? (typicalChart.value.latestHour ?? 0)
+    : (selectedTypicalHour.value ?? typicalChart.value.latestHour ?? 0);
   return typicalChart.value.points[hour] || null;
 });
 const onTypicalScrub = (event) => {
@@ -676,6 +682,7 @@ const onTypicalScrub = (event) => {
     if (Math.abs(pt.x - vx) < Math.abs(nearest.x - vx)) nearest = pt;
   }
   selectedTypicalHour.value = nearest.hour;
+  typicalFollowLatest.value = false;
 };
 // 今日峰值小时（速率表用，后端内部计算，不再返回 24 小时柱数据）
 const todayPeak = computed(() => props.periodUsage?.todayPeak || null);
@@ -702,6 +709,7 @@ const openRateKey = ref(null);
 const rankCompareTab = ref('ranking');
 const forecastHeatTab = ref('forecast');
 const periodTab = ref('buckets');
+watch(periodTab, (tab) => { if (tab === 'curve') typicalFollowLatest.value = true; });
 const toggleRateDrawer = (key) => {
   openRateKey.value = openRateKey.value === key ? null : key;
 };

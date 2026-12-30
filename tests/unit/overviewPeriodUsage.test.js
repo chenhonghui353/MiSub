@@ -77,9 +77,9 @@ describe('Overview period usage', () => {
   it('renders today curve with actual hourly usage', async () => {
     const hours = Array.from({ length: 24 }, (_, hour) => ({
       hour,
-      bytes: hour === 20 ? 2 * 1024 ** 3 : hour < 12 ? 0.1 * 1024 ** 3 : 0,
+      bytes: hour === 20 ? 2 * 1024 ** 3 : hour < 12 || hour === 21 ? 0.1 * 1024 ** 3 : 0,
       recordedMinutes: 60,
-      hasData: hour < 12 || hour === 20,
+      hasData: hour < 12 || hour === 20 || hour === 21,
     }));
     const wrapper = mount(Overview, {
       props: {
@@ -103,6 +103,8 @@ describe('Overview period usage', () => {
     expect(wrapper.text()).toContain('今日用量曲线');
     expect(wrapper.text()).toContain('本日逐小时实际用量');
     expect(wrapper.text()).toContain('今日 20 时最忙');
+    // 默认选中跟随最新记录小时（21 时），不是峰值时段（20 时）
+    expect(wrapper.text()).toContain('21 时 · 用了');
     expect(wrapper.text()).not.toContain('近 7 天逐小时平均');
     expect(wrapper.text()).not.toContain('24 小时用量');
     expect(wrapper.find('.hourly-bars').exists()).toBe(false);
