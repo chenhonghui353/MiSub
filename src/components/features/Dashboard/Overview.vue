@@ -1,5 +1,11 @@
 <script setup>
 import { computed, ref, watch } from 'vue';
+import {
+  ANOMALY_THRESHOLDS,
+  computeAnomalyDates,
+  detectResetsByDate,
+  normalizeAnomalyThreshold,
+} from '../../../lib/chartMarks.js';
 
 const props = defineProps({
   subscriptions: { type: Array, default: () => [] },
@@ -154,6 +160,9 @@ const updatedText = computed(() => {
   return `更新于 ${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
 });
 
+// 流量重置日：某订阅已用在相邻两天快照间变小，折线图上用菱形标记并注明是哪个机场
+const resetsByDate = computed(() => detectResetsByDate(props.history));
+
 // 流量趋势：每日用量 = 相邻两天各订阅已用之差（新订阅存量不计，重置负差忽略）
 const trend = computed(() => {
   const points = [...props.history].sort((a, b) => a.date.localeCompare(b.date));
@@ -179,6 +188,7 @@ const trend = computed(() => {
     ...d,
     label: d.date.slice(5).replace('-', '/'),
     anomaly: anomalyDates.value.has(d.date),
+    resets: resetsByDate.value.get(d.date) || [],
     x: x(i),
     y: y(d.bytes),
   }));
@@ -360,15 +370,14 @@ const dailySeries = computed(() => {
   return daily;
 });
 
-// 用量异常：单日超过中位日用量 3 倍（至少攒够 4 天才判断）
-const anomalyDates = computed(() => {
-  const daily = dailySeries.value;
-  if (daily.length < 4) return new Set();
-  const sorted = [...daily].sort((a, b) => a.bytes - b.bytes);
-  const median = sorted[Math.floor(sorted.length / 2)].bytes;
-  if (median <= 0) return new Set();
-  return new Set(daily.filter((d) => d.bytes > median * 3).map((d) => d.date));
-});
+// 用量异常：单日超过中位日用量 N 倍（阈值可调，默认 3 倍，至少攒够 4 天才判断）
+// 同一阈值同时作用于每日折线图异常点、流量日历橙框和顶部状态行提醒
+const anomalyThreshold = ref(normalizeAnomalyThreshold(localStorage.getItem('misubAnomalyThreshold')));
+const setAnomalyThreshold = (value) => {
+  anomalyThreshold.value = normalizeAnomalyThreshold(value);
+  localStorage.setItem('misubAnomalyThreshold', String(anomalyThreshold.value));
+};
+const anomalyDates = computed(() => computeAnomalyDates(dailySeries.value, anomalyThreshold.value));
 
 // 用量环比：日（最近一天 vs 前一天）/ 周（近7天 vs 前7天）；每日记录只保留30天，不再做月环比
 // 间隔多天的快照差按天均摊到每一天，再按日历窗口求和；上期覆盖不足一半时只报本期、不算百分比
@@ -566,6 +575,21 @@ const activeHourDetail = computed(() => {
   };
 });
 
+// 用量速率表：最近 1 / 3 小时平均速率 + 今日峰值小时（复用时段统计数据，零额外请求）
+const usageRates = computed(() => props.periodUsage?.rates || null);
+const rateCards = computed(() => [
+  {
+    key: 'last1h',
+    label: '最近 1 小时',
+    rate: usageRates.value?.last1h || null,
+  },
+  {
+    key: 'last3h',
+    label: '最近 3 小时',
+    rate: usageRates.value?.last3h || null,
+  },
+]);
+
 // 二级内容折叠状态（记住展开了哪几项）
 const openSections = ref(JSON.parse(localStorage.getItem('overviewOpenSections') || '{}'));
 const toggleSection = (key) => {
@@ -586,6 +610,7 @@ const SECTION_DEFS = [
   { key: 'usage', label: '各订阅流量使用率' },
   { key: 'trend', label: '每日流量用量' },
   { key: 'periods', label: '时段流量消耗' },
+  { key: 'rate', label: '用量速率表' },
   { key: 'compare', label: '用量环比' },
   { key: 'ranking', label: '订阅流量排行' },
   { key: 'heatmap', label: '流量日历' },
@@ -657,6 +682,9 @@ const sectionSummaries = computed(() => ({
   periods: todayPeriod.value?.total > 0
     ? `今日 ${formatBytes(todayPeriod.value.total)}`
     : (props.periodUsage?.entryCount ? '记录中' : '等待首次记录'),
+  rate: usageRates.value?.last1h
+    ? `近1小时 ${formatBytes(usageRates.value.last1h.bytesPerHour)}/小时`
+    : '数据积累中',
   compare: comparisons.value.length && comparisons.value[0].pct !== null
     ? `日环比 ${comparisons.value[0].pct >= 0 ? '+' : ''}${comparisons.value[0].pct.toFixed(0)}%`
     : '数据记录中',
@@ -904,7 +932,17 @@ watch(
             :class="showSubLines ? 'bg-teal-600 text-white' : 'bg-gray-100 text-gray-500 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-400'"
             @click="toggleSubLines"
           >各机场分线</button>
-          <span class="text-[11px] text-gray-400">在图上拖动可查看每天数据</span>
+          <label class="flex items-center gap-1.5 text-[11px] text-gray-400">
+            异常阈值
+            <select
+              class="rounded-full bg-gray-100 px-2 py-1 text-xs font-medium text-gray-700 outline-none dark:bg-gray-800 dark:text-gray-200"
+              :value="anomalyThreshold"
+              aria-label="用量异常阈值"
+              @change="setAnomalyThreshold($event.target.value)"
+            >
+              <option v-for="factor in ANOMALY_THRESHOLDS" :key="factor" :value="factor">{{ factor }} 倍</option>
+            </select>
+          </label>
         </div>
         <svg
           v-if="trend.points.length"
@@ -969,13 +1007,21 @@ watch(
               :class="pt.anomaly ? 'fill-amber-500' : 'fill-teal-600 dark:fill-teal-400'"
               stroke="white" stroke-width="1.5"
             />
+            <polygon
+              v-if="pt.resets.length"
+              :points="`${pt.x},${pt.y + 8} ${pt.x + 5},${pt.y + 13} ${pt.x},${pt.y + 18} ${pt.x - 5},${pt.y + 13}`"
+              class="fill-sky-600 dark:fill-sky-400"
+              stroke="white" stroke-width="1.2"
+            >
+              <title>{{ pt.date }}：{{ pt.resets.join('、') }} 流量已重置</title>
+            </polygon>
             <circle
               :cx="pt.x" :cy="pt.y" r="15"
               fill="transparent"
               class="cursor-pointer"
               @click="selectedTrendDate = pt.date"
             >
-              <title>{{ pt.date }}：{{ formatBytes(pt.bytes) }}{{ pt.anomaly ? '（异常偏高）' : '' }}</title>
+              <title>{{ pt.date }}：{{ formatBytes(pt.bytes) }}{{ pt.anomaly ? '（异常偏高）' : '' }}{{ pt.resets.length ? `（${pt.resets.join('、')} 流量已重置）` : '' }}</title>
             </circle>
           </g>
           <text
@@ -1007,6 +1053,7 @@ watch(
             {{ activeTrendPoint.bytes >= trend.avgDaily ? '比日均高' : '比日均低' }} {{ formatBytes(Math.abs(activeTrendPoint.bytes - trend.avgDaily)) }}（{{ Math.abs(Math.round((activeTrendPoint.bytes / trend.avgDaily - 1) * 100)) }}%）
           </span>
           <span v-if="activeTrendPoint.anomaly" class="text-xs font-medium text-amber-600 dark:text-amber-400">异常偏高</span>
+          <span v-if="activeTrendPoint.resets.length" class="text-xs font-medium text-sky-700 dark:text-sky-300">{{ activeTrendPoint.resets.join('、') }} 流量已重置</span>
           <span class="ml-auto text-[11px] text-gray-400">拖动折线切换日期</span>
         </div>
         <p v-if="trend.points.length && trend.estDate" class="mt-2 text-xs tabular-nums text-gray-400">
@@ -1132,6 +1179,50 @@ watch(
             </p>
           </template>
           <p v-else class="text-sm leading-relaxed text-gray-400">时段数据加载中，每小时的第 10 分钟会自动记录一次。</p>
+        </div>
+      </div>
+      <div v-show="!isSectionHidden('rate')" :style="{ order: sectionOrderIndex('rate') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
+        <button class="flex w-full items-center gap-3 px-5 py-4 text-left sm:px-6" @click="toggleSection('rate')">
+          <span class="text-[15px] font-semibold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">用量速率表</span>
+          <span class="ml-auto truncate text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.rate }}</span>
+          <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.rate }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
+        </button>
+        <div v-show="isDashboard || openSections.rate" class="px-5 pb-5 sm:px-6">
+          <div class="grid grid-cols-3 gap-3">
+            <div v-for="card in rateCards" :key="card.key" class="min-w-0 rounded-2xl bg-gray-50 px-3 py-3 dark:bg-white/5">
+              <p class="text-[11px] text-gray-400">{{ card.label }}平均</p>
+              <template v-if="card.rate">
+                <p class="mt-1 truncate text-lg font-bold tabular-nums tracking-tight text-gray-900 dark:text-white sm:text-xl">
+                  {{ formatBytes(card.rate.bytesPerHour) }}<span class="text-xs font-medium text-gray-400">/小时</span>
+                </p>
+                <p class="mt-1 text-[11px] tabular-nums leading-relaxed text-gray-400">
+                  共用 {{ formatBytes(card.rate.totalBytes) }} · 已记录 {{ card.rate.recordedMinutes }} 分钟
+                </p>
+              </template>
+              <template v-else>
+                <p class="mt-1 text-lg font-bold text-gray-400">数据积累中</p>
+                <p class="mt-1 text-[11px] leading-relaxed text-gray-400">小时记录攒够后自动计算</p>
+              </template>
+            </div>
+            <div class="min-w-0 rounded-2xl bg-teal-50/80 px-3 py-3 dark:bg-teal-500/10">
+              <p class="text-[11px] text-gray-400">今日峰值小时</p>
+              <template v-if="hourlyUsage?.today?.peakHour !== null && hourlyUsage?.today?.peakHour !== undefined">
+                <p class="mt-1 truncate text-lg font-bold tabular-nums tracking-tight text-teal-700 dark:text-teal-300 sm:text-xl">
+                  {{ hourlyUsage.today.peakHour }} 时
+                </p>
+                <p class="mt-1 text-[11px] tabular-nums leading-relaxed text-gray-400">
+                  用了 {{ formatBytes(hourlyUsage.today.peakBytes) }}
+                </p>
+              </template>
+              <template v-else>
+                <p class="mt-1 text-lg font-bold text-gray-400">数据积累中</p>
+                <p class="mt-1 text-[11px] leading-relaxed text-gray-400">今日还没有小时记录</p>
+              </template>
+            </div>
+          </div>
+          <p class="mt-3 text-[11px] leading-relaxed tabular-nums text-gray-400">
+            按小时快照逐订阅做差计算（重置与新订阅存量不计）<span v-if="usageRates?.lastRecordAt"> · 最近记录 {{ formatPeriodRecordTime(usageRates.lastRecordAt) }}</span>
+          </p>
         </div>
       </div>
       <div v-show="!isSectionHidden('compare')" :style="{ order: sectionOrderIndex('compare') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">

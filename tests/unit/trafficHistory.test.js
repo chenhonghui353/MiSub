@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   aggregatePeriodUsage,
   beijingParts,
+  computeUsageRates,
   cleanupLegacyKvCache,
   recordHourlyTrafficSnapshot,
   snapshotUsageDiff,
@@ -186,6 +187,68 @@ describe('traffic period usage', () => {
     expect(today.hours[9].bytes).toBe(250);
     expect(today.total).toBe(900);
     expect(today.peakHour).toBe(7);
+  });
+
+  it('computes last 1h/3h usage rates from hourly intervals', () => {
+    const entries = [
+      { ts: beijingTimestamp('2026-12-27', 17, 10), totalUsed: 0 },
+      { ts: beijingTimestamp('2026-12-27', 18, 10), totalUsed: 3600 },
+      { ts: beijingTimestamp('2026-12-27', 19, 10), totalUsed: 7200 },
+      { ts: beijingTimestamp('2026-12-27', 20, 10), totalUsed: 14400 },
+    ];
+    const result = aggregatePeriodUsage(entries, beijingTimestamp('2026-12-27', 20, 30));
+
+    // 最近1小时 7200 字节/小时；最近3小时共 14400，平均 4800/小时
+    expect(result.rates.last1h.bytesPerHour).toBe(7200);
+    expect(result.rates.last1h.recordedMinutes).toBe(60);
+    expect(result.rates.last3h.bytesPerHour).toBe(4800);
+    expect(result.rates.last3h.totalBytes).toBe(14400);
+    expect(result.rates.lastRecordAt).toBe(beijingTimestamp('2026-12-27', 20, 10));
+  });
+
+  it('returns null rates when hourly data is insufficient or gapped', () => {
+    // 只有一条记录：无区间
+    const single = aggregatePeriodUsage(
+      [{ ts: beijingTimestamp('2026-12-27', 20, 10), totalUsed: 100 }],
+      beijingTimestamp('2026-12-27', 20, 30),
+    );
+    expect(single.rates.last1h).toBeNull();
+    expect(single.rates.last3h).toBeNull();
+
+    // 最近1小时窗口内只记录了 20 分钟（不足一半）：不编造速率
+    const sparse = aggregatePeriodUsage([
+      { ts: beijingTimestamp('2026-12-27', 19, 50), totalUsed: 0 },
+      { ts: beijingTimestamp('2026-12-27', 20, 10), totalUsed: 1200 },
+    ], beijingTimestamp('2026-12-27', 20, 30));
+    expect(sparse.rates.last1h).toBeNull();
+
+    // 间隔超过 4 小时的区间不计入，重置区间不计入
+    const gapped = aggregatePeriodUsage([
+      { ts: beijingTimestamp('2026-12-27', 12, 10), totalUsed: 0 },
+      { ts: beijingTimestamp('2026-12-27', 19, 10), totalUsed: 999999 },
+      { ts: beijingTimestamp('2026-12-27', 20, 10), totalUsed: 100 },
+    ], beijingTimestamp('2026-12-27', 20, 30));
+    expect(gapped.rates.last1h).toBeNull();
+    expect(gapped.rates.last3h).toBeNull();
+
+    expect(computeUsageRates([], null)).toEqual({ last1h: null, last3h: null, lastRecordAt: null });
+  });
+
+  it('excludes new-subscription baseline and resets from rates', () => {
+    const entries = [
+      {
+        ts: beijingTimestamp('2026-12-27', 19, 10), totalUsed: 1000,
+        subs: { a: { used: 1000 }, b: { used: 5000 } },
+      },
+      {
+        // a +600，b 重置忽略，c 新加入存量不计
+        ts: beijingTimestamp('2026-12-27', 20, 10), totalUsed: 1000600,
+        subs: { a: { used: 1600 }, b: { used: 10 }, c: { used: 999000 } },
+      },
+    ];
+    const result = aggregatePeriodUsage(entries, beijingTimestamp('2026-12-27', 20, 30));
+    expect(result.rates.last1h.bytesPerHour).toBe(600);
+    expect(result.rates.last3h).toBeNull(); // 3 小时窗口只记录 1 小时，不足一半
   });
 
   it('deletes legacy region distribution caches', async () => {

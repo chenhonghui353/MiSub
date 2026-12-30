@@ -155,6 +155,41 @@ export function snapshotUsageDiff(current, previous) {
   return common ? diff : null;
 }
 
+/**
+ * 最近 1 / 3 小时平均用量速率。
+ * intervals 为已通过口径过滤的相邻快照区间（逐订阅做差、重置/新订阅基线已排除、
+ * 间隔超过 4 小时不计）。以最后一条记录时间为终点往前取窗口，区间与窗口
+ * 部分重叠时按时长比例计入；窗口内已记录时长不足一半时返回 null，
+ * 前端显示「数据积累中」，不编造速率。
+ */
+export function computeUsageRates(intervals = [], lastRecordAt = null) {
+  const result = { last1h: null, last3h: null, lastRecordAt };
+  if (!lastRecordAt || !intervals.length) return result;
+  for (const [key, windowMs] of [['last1h', HOUR_MS], ['last3h', 3 * HOUR_MS]]) {
+    const windowStart = lastRecordAt - windowMs;
+    let bytes = 0;
+    let recordedMs = 0;
+    for (const interval of intervals) {
+      const overlapStart = Math.max(interval.start, windowStart);
+      const overlapEnd = Math.min(interval.end, lastRecordAt);
+      if (overlapEnd <= overlapStart) continue;
+      const overlapMs = overlapEnd - overlapStart;
+      bytes += interval.bytes * (overlapMs / (interval.end - interval.start));
+      recordedMs += overlapMs;
+    }
+    if (recordedMs < windowMs / 2) continue;
+    result[key] = {
+      bytesPerHour: Math.round(bytes / (recordedMs / HOUR_MS)),
+      totalBytes: Math.round(bytes),
+      recordedMinutes: Math.round(recordedMs / 60000),
+      coveragePercent: Math.min(100, Math.round((recordedMs / windowMs) * 1000) / 10),
+      fromTs: windowStart,
+      toTs: lastRecordAt,
+    };
+  }
+  return result;
+}
+
 export function aggregatePeriodUsage(entries = [], now = Date.now()) {
   const normalized = (Array.isArray(entries) ? entries : [])
     .filter((entry) => Number.isFinite(Number(entry?.ts)) && Number.isFinite(Number(entry?.totalUsed)))
@@ -176,6 +211,7 @@ export function aggregatePeriodUsage(entries = [], now = Date.now()) {
     [yesterday, { key: 'yesterday', label: '昨日', date: yesterday, hours: Array.from({ length: 24 }, (_, hour) => ({ hour, bytes: 0, recordedMs: 0 })) }],
   ]);
 
+  const validIntervals = [];
   for (let i = 1; i < normalized.length; i++) {
     const previous = normalized[i - 1];
     const current = normalized[i];
@@ -185,6 +221,7 @@ export function aggregatePeriodUsage(entries = [], now = Date.now()) {
 
     // 流量重置、套餐变更或长时间缺失时不猜测分配，避免把未知用量摊到错误时段。
     if (intervalMs <= 0 || intervalMs > MAX_ALLOCATION_INTERVAL_MS || diff < 0) continue;
+    validIntervals.push({ start: previous.ts, end: current.ts, bytes: diff });
 
     let cursor = previous.ts;
     while (cursor < current.ts) {
@@ -284,5 +321,9 @@ export function aggregatePeriodUsage(entries = [], now = Date.now()) {
         hours,
       }];
     })),
+    rates: computeUsageRates(
+      validIntervals,
+      normalized[normalized.length - 1]?.ts || null,
+    ),
   };
 }
