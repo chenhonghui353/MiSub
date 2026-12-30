@@ -41,6 +41,7 @@ const saveState = ref('idle');
 // 侧边栏分类导航
 const NAV_ITEMS = [
     { key: 'overview', label: '数据概览', desc: '流量与图表' },
+    { key: 'analysis', label: '流量分析', desc: '排行 · 环比 · 速率' },
     { key: 'subscriptions', label: '机场订阅', desc: '订阅增删与刷新' },
     { key: 'nodes', label: '手动节点', desc: '单节点管理' },
     { key: 'profiles', label: '订阅组', desc: '组合与生成链接' },
@@ -557,7 +558,8 @@ const handleSaveNode = () => {
 
     <!-- 数据总览：总流量 / 关键数字 / 图表 -->
     <Overview
-      v-show="activeView === 'overview'"
+      v-show="activeView === 'overview' || activeView === 'analysis'"
+      :page="activeView === 'analysis' ? 'analysis' : 'home'"
       :subscriptions="subscriptions"
       :manual-node-count="manualNodes.length"
       :profile-count="profiles.length"

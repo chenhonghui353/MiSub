@@ -19,6 +19,7 @@ const props = defineProps({
   periodUsage: { type: Object, default: null },
   lastUpdated: { type: Number, default: null },
   isRefreshing: { type: Boolean, default: false },
+  page: { type: String, default: 'home' },
 });
 
 
@@ -761,15 +762,27 @@ const layout = ref(loadLayout());
 const showLayoutPanel = ref(false);
 const persistLayout = () => localStorage.setItem('overviewLayoutV1', JSON.stringify(layout.value));
 const sectionOrderIndex = (key) => layout.value.order.indexOf(key);
+// 首页只留核心部件，分析类部件（排行/环比/日历/预测/速率表）在「流量分析」导航页
+const PAGE_SECTIONS = {
+  home: ['usage', 'trend', 'periods'],
+  analysis: ['ranking', 'compare', 'heatmap', 'forecast', 'rate'],
+};
+const inPage = (key) => (PAGE_SECTIONS[props.page] || PAGE_SECTIONS.home).includes(key);
 const isSectionHidden = (key) => layout.value.hidden.includes(key);
-const visibleSectionCount = computed(() => SECTION_DEFS.length - layout.value.hidden.length);
+const visibleSectionCount = computed(() =>
+  SECTION_DEFS.filter((d) => inPage(d.key) && !isSectionHidden(d.key)).length
+);
 const orderedSectionDefs = computed(() =>
-  layout.value.order.map((key) => SECTION_DEFS.find((d) => d.key === key)).filter(Boolean)
+  layout.value.order
+    .map((key) => SECTION_DEFS.find((d) => d.key === key))
+    .filter((d) => d && inPage(d.key))
 );
 const moveSection = (key, dir) => {
   const order = [...layout.value.order];
   const i = order.indexOf(key);
-  const j = i + dir;
+  // 只和同页相邻部件交换位置，不串到另一页
+  let j = i + dir;
+  while (j >= 0 && j < order.length && !inPage(order[j])) j += dir;
   if (i < 0 || j < 0 || j >= order.length) return;
   [order[i], order[j]] = [order[j], order[i]];
   layout.value = { ...layout.value, order };
@@ -832,7 +845,7 @@ onUnmounted(() => {
   window.removeEventListener('resize', queueMasonry);
   masonryObserver?.disconnect();
 });
-watch([isDashboard, layout], () => nextTick(queueMasonry));
+watch([isDashboard, layout, () => props.page], () => nextTick(queueMasonry));
 
 const sectionSummaries = computed(() => ({
   usage: usageBars.value.length ? `最高 ${Math.max(...usageBars.value.map((x) => x.traffic.percent)).toFixed(0)}%` : '',
@@ -883,8 +896,20 @@ watch(
 
 <template>
   <section class="mx-auto mb-8 w-full space-y-3 sm:space-y-4" :class="isDashboard ? 'max-w-none' : 'max-w-3xl'">
+    <!-- 流量分析页页眉：模式切换与自定义布局 -->
+    <div v-if="page === 'analysis'" class="flex items-center justify-between gap-2 rounded-3xl bg-white/90 px-4 py-3 shadow-sm ring-1 ring-black/5 dark:bg-gray-900/70 dark:ring-white/5 sm:px-6">
+      <p class="text-sm text-gray-500 dark:text-gray-400">排行 · 环比 · 日历 · 预测 · 速率表</p>
+      <div class="flex shrink-0 items-center gap-2">
+        <div class="flex rounded-full bg-gray-100 p-0.5 text-xs font-medium dark:bg-white/10">
+          <button class="rounded-full px-2.5 py-1 transition-colors" :class="isDashboard ? 'bg-white text-teal-700 shadow-sm dark:bg-gray-800 dark:text-teal-300' : 'text-gray-500 dark:text-gray-400'" @click="setOverviewMode('dashboard')">仪表盘</button>
+          <button class="rounded-full px-2.5 py-1 transition-colors" :class="!isDashboard ? 'bg-white text-teal-700 shadow-sm dark:bg-gray-800 dark:text-teal-300' : 'text-gray-500 dark:text-gray-400'" @click="setOverviewMode('simple')">简洁</button>
+        </div>
+        <button aria-label="自定义布局" class="rounded-full bg-gray-100 px-2.5 py-1.5 text-xs font-medium text-gray-600 transition-colors hover:bg-gray-200 dark:bg-white/10 dark:text-gray-300 dark:hover:bg-white/15" @click="showLayoutPanel = !showLayoutPanel">自定义布局</button>
+      </div>
+    </div>
+
     <!-- 总流量：状态行、模式切换与关键数字都收进这一张卡，首屏不再叠三层 -->
-    <div class="relative overflow-hidden rounded-3xl bg-white/90 shadow-sm dark:bg-gray-900/70 ring-1 ring-black/5 dark:ring-white/5 px-4 py-4 sm:px-6 sm:py-5">
+    <div v-if="page === 'home'" class="relative overflow-hidden rounded-3xl bg-white/90 shadow-sm dark:bg-gray-900/70 ring-1 ring-black/5 dark:ring-white/5 px-4 py-4 sm:px-6 sm:py-5">
       <div class="absolute inset-x-0 top-0 h-[3px] bg-teal-500/70"></div>
 
       <!-- 状态一句话 + 更新时间 -->
@@ -1048,7 +1073,7 @@ watch(
 
     <!-- 二级内容：折叠展示，默认收起（顺序/隐藏按布局设置） -->
     <div ref="dashboardGridRef" v-show="visibleSectionCount > 0" :class="isDashboard ? 'dashboard-grid' : 'flex flex-col overflow-hidden rounded-3xl bg-white/90 shadow-sm ring-1 ring-black/5 dark:bg-gray-900/70 dark:ring-white/5'">
-      <div v-show="!isSectionHidden('usage')" :style="{ order: sectionOrderIndex('usage') }" class="section-wide border-t border-gray-100 first:border-t-0 dark:border-white/5">
+      <div v-show="inPage('usage') && !isSectionHidden('usage')" :style="{ order: sectionOrderIndex('usage') }" class="section-wide border-t border-gray-100 first:border-t-0 dark:border-white/5">
         <button class="flex w-full items-center gap-2 px-4 py-3 text-left sm:gap-3 sm:px-5 sm:py-3.5" @click="toggleSection('usage')">
           <span class="shrink-0 whitespace-nowrap text-[15px] font-semibold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">各订阅流量使用率</span>
           <span class="ml-auto min-w-0 break-words text-right text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.usage }}</span>
@@ -1079,7 +1104,7 @@ watch(
         <p v-else class="mt-4 text-sm text-gray-400">暂无数据</p>
         </div>
       </div>
-      <div v-show="!isSectionHidden('trend')" :style="{ order: sectionOrderIndex('trend') }" class="section-wide border-t border-gray-100 first:border-t-0 dark:border-white/5">
+      <div v-show="inPage('trend') && !isSectionHidden('trend')" :style="{ order: sectionOrderIndex('trend') }" class="section-wide border-t border-gray-100 first:border-t-0 dark:border-white/5">
         <button class="flex w-full items-center gap-2 px-4 py-3 text-left sm:gap-3 sm:px-5 sm:py-3.5" @click="toggleSection('trend')">
           <span class="shrink-0 whitespace-nowrap text-[15px] font-semibold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">每日流量用量</span>
           <span class="ml-auto min-w-0 break-words text-right text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.trend }}</span>
@@ -1250,7 +1275,7 @@ watch(
         </p>
         </div>
       </div>
-      <div v-show="!isSectionHidden('periods')" :style="{ order: sectionOrderIndex('periods') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
+      <div v-show="inPage('periods') && !isSectionHidden('periods')" :style="{ order: sectionOrderIndex('periods') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
         <button class="flex w-full items-center gap-2 px-4 py-3 text-left sm:gap-3 sm:px-5 sm:py-3.5" @click="toggleSection('periods')">
           <span class="shrink-0 whitespace-nowrap text-[15px] font-semibold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">时段流量消耗</span>
           <span class="ml-auto min-w-0 break-words text-right text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.periods }}</span>
@@ -1373,7 +1398,7 @@ watch(
           <p v-else class="text-sm leading-relaxed text-gray-400">时段数据加载中，每小时的第 10 分钟会自动记录一次。</p>
         </div>
       </div>
-      <div v-show="!isSectionHidden('rate')" :style="{ order: sectionOrderIndex('rate') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
+      <div v-show="inPage('rate') && !isSectionHidden('rate')" :style="{ order: sectionOrderIndex('rate') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
         <button class="flex w-full items-center gap-2 px-4 py-3 text-left sm:gap-3 sm:px-5 sm:py-3.5" @click="toggleSection('rate')">
           <span class="shrink-0 whitespace-nowrap text-[15px] font-semibold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">用量速率表</span>
           <span class="ml-auto min-w-0 break-words text-right text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.rate }}</span>
@@ -1434,7 +1459,7 @@ watch(
           </p>
         </div>
       </div>
-      <div v-show="!isSectionHidden('compare')" :style="{ order: sectionOrderIndex('compare') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
+      <div v-show="inPage('compare') && !isSectionHidden('compare')" :style="{ order: sectionOrderIndex('compare') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
         <button class="flex w-full items-center gap-2 px-4 py-3 text-left sm:gap-3 sm:px-5 sm:py-3.5" @click="toggleSection('compare')">
           <span class="shrink-0 whitespace-nowrap text-[15px] font-semibold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">用量环比</span>
           <span class="ml-auto min-w-0 break-words text-right text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.compare }}</span>
@@ -1481,7 +1506,7 @@ watch(
           <p v-else class="text-sm leading-relaxed text-gray-400">环比数据记录中，攒够两天快照后这里会显示日、周环比。</p>
         </div>
       </div>
-      <div v-show="!isSectionHidden('ranking')" :style="{ order: sectionOrderIndex('ranking') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
+      <div v-show="inPage('ranking') && !isSectionHidden('ranking')" :style="{ order: sectionOrderIndex('ranking') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
         <button class="flex w-full items-center gap-2 px-4 py-3 text-left sm:gap-3 sm:px-5 sm:py-3.5" @click="toggleSection('ranking')">
           <span class="shrink-0 whitespace-nowrap text-[15px] font-semibold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">订阅流量排行</span>
           <span class="ml-auto min-w-0 break-words text-right text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.ranking }}</span>
@@ -1538,7 +1563,7 @@ watch(
           <p v-else class="text-sm leading-relaxed text-gray-400">排行数据记录中，攒够两天快照后这里会按天显示各订阅用了多少流量。</p>
         </div>
       </div>
-      <div v-show="!isSectionHidden('heatmap')" :style="{ order: sectionOrderIndex('heatmap') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
+      <div v-show="inPage('heatmap') && !isSectionHidden('heatmap')" :style="{ order: sectionOrderIndex('heatmap') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
         <button class="flex w-full items-center gap-2 px-4 py-3 text-left sm:gap-3 sm:px-5 sm:py-3.5" @click="toggleSection('heatmap')">
           <span class="shrink-0 whitespace-nowrap text-[15px] font-semibold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">流量日历</span>
           <span class="ml-auto min-w-0 break-words text-right text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.heatmap }}</span>
@@ -1577,7 +1602,7 @@ watch(
           </div>
         </div>
       </div>
-      <div v-show="!isSectionHidden('forecast')" :style="{ order: sectionOrderIndex('forecast') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
+      <div v-show="inPage('forecast') && !isSectionHidden('forecast')" :style="{ order: sectionOrderIndex('forecast') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
         <button class="flex w-full items-center gap-2 px-4 py-3 text-left sm:gap-3 sm:px-5 sm:py-3.5" @click="toggleSection('forecast')">
           <span class="shrink-0 whitespace-nowrap text-[15px] font-semibold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">流量耗尽预测</span>
           <span class="ml-auto min-w-0 break-words text-right text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.forecast }}</span>

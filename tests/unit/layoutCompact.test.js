@@ -66,6 +66,35 @@ describe('compact layout (首屏压缩 / 工具栏两行)', () => {
     expect(text).toContain('1 个订阅上报延迟');
   });
 
+  it('home keeps core widgets, analysis page holds ranking to rate table', () => {
+    const home = mount(Overview, {
+      props: { subscriptions: [sub], history: [], periodUsage: null, page: 'home' },
+    });
+    const homeSections = home.findAll('div').filter((d) => d.isVisible());
+    expect(home.text()).toContain('各订阅流量使用率');
+    const analysis = mount(Overview, {
+      props: { subscriptions: [sub], history: [], periodUsage: null, page: 'analysis' },
+    });
+    // v-show 隐藏的部件根节点带 display:none，按部件根节点查可见标题
+    const visibleTitles = (wrapper) => {
+      const grid = wrapper.findAll('div').find((d) =>
+        [...d.element.children].filter((el) => el.querySelector(':scope > button')).length >= 8);
+      const roots = grid ? [...grid.element.children] : [];
+      return roots
+        .filter((el) => el.style.display !== 'none')
+        .map((el) => el.querySelector('span')?.textContent?.trim())
+        .filter(Boolean);
+    };
+    expect(visibleTitles(home)).toContain('各订阅流量使用率');
+    expect(visibleTitles(home)).not.toContain('订阅流量排行');
+    expect(visibleTitles(home)).not.toContain('用量速率表');
+    expect(visibleTitles(analysis)).toContain('订阅流量排行');
+    expect(visibleTitles(analysis)).toContain('用量速率表');
+    expect(visibleTitles(analysis)).toContain('流量耗尽预测');
+    expect(visibleTitles(analysis)).not.toContain('各订阅流量使用率');
+    expect(homeSections.length).toBeGreaterThan(0);
+  });
+
   it('subscription toolbar puts add on row one and sort/page-size on row two', () => {
     const wrapper = mount(SubscriptionPanel, {
       props: {
