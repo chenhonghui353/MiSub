@@ -96,14 +96,14 @@ describe('Overview rate table + marks', () => {
 
     const text = wrapper.text();
     expect(text).toContain('用量速率表');
-    expect(text).toContain('最近 1 小时');
-    expect(text).toContain('最近 6 小时');
+    expect(text).toContain('近1小时平均');
+    expect(text).toContain('近6小时平均');
     expect(text).toContain('512.000 MB/小时');
     expect(text).toContain('数据积累中'); // 最近 3 小时无足够数据
     expect(text).toContain('今日峰值小时');
     expect(text).toContain('20 时');
-    // 总速率一条四列横排（1/3/6 小时 + 峰值），大数字不许省略号截断
-    const rateGrid = wrapper.findAll('div').find((d) => d.classes().includes('grid-cols-4'));
+    // 总速率四张小卡两列排布，大数字不许省略号截断
+    const rateGrid = wrapper.findAll('div').find((d) => d.classes().includes('grid-cols-2') && d.classes().includes('gap-2'));
     expect(rateGrid).toBeTruthy();
     const bigNumbers = wrapper.findAll('p').filter((el) => el.text().includes('512.000'));
     expect(bigNumbers.length).toBeGreaterThan(0);
