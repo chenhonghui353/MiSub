@@ -4,6 +4,8 @@ import Overview from '../../src/components/features/Dashboard/Overview.vue';
 import Card from '../../src/components/ui/Card.vue';
 import DashboardSkeleton from '../../src/components/layout/DashboardSkeleton.vue';
 import { subAvatarInitial, subAvatarGradient, setSubColor, resetSubColor } from '../../src/lib/subColors.js';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 
 const GB = 1024 ** 3;
 const sub = {
@@ -153,7 +155,28 @@ describe('title icons / bar endpoint dot / peak profile tab', () => {
     expect(panel.text()).toContain('20 时');
     expect(panel.text()).toContain('深夜 0–5 时占');
     expect(panel.text()).toContain('10.0%');
+    // 默认详情显示最忙时段：20 时柱子描边、横轴 20 标签加粗，三者同列
+    const axisLabels = () => wrapper.findAll('.peak-axis > span');
+    expect(axisLabels()).toHaveLength(24);
+    expect(axisLabels()[20].text()).toBe('20');
+    expect(axisLabels()[20].classes()).toContain('font-bold');
+    expect(wrapper.findAll('.peak-col')[20].find('span').classes()).toContain('ring-2');
+    // 点第 8 根柱（7 时，非抽稀标签位）：详情、描边柱、横轴标签必须同为 7 时
+    await wrapper.findAll('.peak-col')[7].trigger('click');
+    expect(panel.text()).toContain('7 时');
+    expect(axisLabels()[7].text()).toBe('7');
+    expect(axisLabels()[7].classes()).toContain('font-bold');
+    expect(axisLabels()[20].classes()).not.toContain('font-bold');
+    expect(wrapper.findAll('.peak-col')[7].find('span').classes()).toContain('ring-2');
+    expect(wrapper.findAll('.peak-col')[20].find('span').classes()).not.toContain('ring-2');
     wrapper.unmount();
+  });
+
+  it('peak columns can shrink below mobile button min-width (axis alignment regression)', async () => {
+    // 移动端全局 button{min-width:44px} 为无层 CSS，会盖掉 Tailwind @layer 的 .min-w-0，
+    // 24 柱溢出与横轴错位；main.css 必须有无层 .peak-col{min-width:0} 压回
+    const css = readFileSync(join(process.cwd(), 'src/assets/main.css'), 'utf8');
+    expect(css).toMatch(/\.peak-col\s*\{\s*min-width:\s*0;?\s*\}/);
   });
 
   it('peak profile shows accumulation hint when data insufficient', async () => {

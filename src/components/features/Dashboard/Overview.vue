@@ -769,6 +769,8 @@ const peakDetail = computed(() => {
   const hour = selectedPeakHour.value ?? peakProfile.value?.peakHour;
   return hours.find((h) => h.hour === hour) || null;
 });
+// 详情当前显示的小时（未点选时为最忙时段）：柱子描边与横轴标签同步高亮，保证上下对得上
+const peakShownHour = computed(() => selectedPeakHour.value ?? peakProfile.value?.peakHour ?? null);
 
 // 合并部件的页签：排行/环比、预测/日历、时段/今日曲线
 const rankCompareTab = ref('ranking');
@@ -1609,17 +1611,23 @@ watch(
                 >
                   <span
                     class="w-full rounded-t transition-all duration-500"
-                    :class="slot.hour === peakProfile.peakHour
+                    :class="[slot.hour === peakProfile.peakHour
                       ? 'bg-teal-600 dark:bg-teal-400'
                       : slot.hour < 6
                         ? 'bg-indigo-300/80 dark:bg-indigo-400/60'
-                        : 'bg-teal-300/80 dark:bg-teal-500/50'"
+                        : 'bg-teal-300/80 dark:bg-teal-500/50',
+                      slot.hour === peakShownHour ? 'ring-2 ring-teal-700/70 dark:ring-teal-200/80' : '']"
                     :style="{ height: peakBarHeight(slot) + '%' }"
                   ></span>
                 </button>
               </div>
-              <div class="mt-1 flex gap-[2px] text-[9px] tabular-nums text-gray-400">
-                <span v-for="slot in peakProfile.hours" :key="slot.hour" class="min-w-0 flex-1 text-center">{{ slot.hour % 3 === 0 ? slot.hour : '' }}</span>
+              <div class="peak-axis mt-1 flex gap-[2px] text-[9px] tabular-nums text-gray-400">
+                <span
+                  v-for="slot in peakProfile.hours"
+                  :key="slot.hour"
+                  class="min-w-0 flex-1 text-center"
+                  :class="slot.hour === peakShownHour ? 'font-bold text-teal-700 dark:text-teal-300' : ''"
+                >{{ slot.hour % 3 === 0 || slot.hour === peakShownHour ? slot.hour : '' }}</span>
               </div>
               <p v-if="peakDetail" class="mt-2.5 text-[12px] tabular-nums text-gray-500 dark:text-gray-400">
                 <span class="font-semibold text-gray-800 dark:text-gray-100">{{ peakDetail.hour }} 时</span>
