@@ -2,6 +2,7 @@
 import { ref, computed, onMounted, onUnmounted } from 'vue';
 import draggable from 'vuedraggable';
 import Card from '../ui/Card.vue';
+import CardTitleIcon from '../ui/CardTitleIcon.vue';
 
 const props = defineProps({
   subscriptions: { type: Array, default: () => [] },
@@ -76,6 +77,7 @@ onUnmounted(() => {
     <div class="mb-4 space-y-2.5">
       <div class="flex items-center justify-between gap-3">
         <div class="flex min-w-0 items-center gap-3">
+          <CardTitleIcon name="subscriptions" />
           <h2 class="truncate text-xl font-bold tracking-tight text-gray-900 dark:text-white">机场订阅</h2>
           <span class="shrink-0 px-2.5 py-0.5 text-sm font-semibold tabular-nums text-teal-700 dark:text-teal-300 bg-teal-50 dark:bg-teal-500/10 rounded-full">{{ subscriptions.length }}</span>
         </div>

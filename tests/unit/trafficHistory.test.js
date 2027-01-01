@@ -272,6 +272,53 @@ describe('traffic period usage', () => {
     ]);
   });
 
+  it('peak profile aggregates hours across days and night share', () => {
+    // 连续 4 天：每天 20–21 时用 3600、02–03 时用 600，其余时段无记录
+    const entries = [];
+    let used = 0;
+    for (const date of ['2026-12-24', '2026-12-25', '2026-12-26', '2026-12-27']) {
+      entries.push({ ts: beijingTimestamp(date, 2, 0), totalUsed: used });
+      used += 600;
+      entries.push({ ts: beijingTimestamp(date, 3, 0), totalUsed: used });
+      entries.push({ ts: beijingTimestamp(date, 20, 0), totalUsed: used });
+      used += 3600;
+      entries.push({ ts: beijingTimestamp(date, 21, 0), totalUsed: used });
+    }
+    const result = aggregatePeriodUsage(entries, beijingTimestamp('2026-12-27', 22, 0));
+    const peak = result.peakProfile;
+    expect(peak.days).toBe(4);
+    expect(peak.sufficient).toBe(true);
+    expect(peak.peakHour).toBe(20);
+    expect(peak.peakAvgBytes).toBe(3600);
+    expect(peak.hours[2].avgBytes).toBe(600);
+    expect(peak.hours[2].recordedMinutes).toBe(240);
+    expect(peak.totalBytes).toBe(4 * 4200);
+    expect(peak.nightShare).toBe(14.3); // 600 / 4200
+    expect(peak.hours[12].avgBytes).toBeNull(); // 无记录时段不给平均
+  });
+
+  it('peak profile marks insufficient days and ignores resets/new subs', () => {
+    const entries = [
+      // 第 1 天：a 用 1000
+      { ts: beijingTimestamp('2026-12-26', 20, 0), totalUsed: 0,
+        subs: { a: { name: 'A', used: 0 } } },
+      { ts: beijingTimestamp('2026-12-26', 21, 0), totalUsed: 1000,
+        subs: { a: { name: 'A', used: 1000 } } },
+      // 第 2 天：a 重置（负差忽略）、新订阅 b 带 5000 存量加入（只建基线）
+      { ts: beijingTimestamp('2026-12-27', 20, 0), totalUsed: 6000,
+        subs: { a: { name: 'A', used: 1000 }, b: { name: 'B', used: 5000 } } },
+      { ts: beijingTimestamp('2026-12-27', 21, 0), totalUsed: 6300,
+        subs: { a: { name: 'A', used: 100 }, b: { name: 'B', used: 5400 } } },
+    ];
+    const result = aggregatePeriodUsage(entries, beijingTimestamp('2026-12-27', 22, 0));
+    const peak = result.peakProfile;
+    expect(peak.days).toBe(2);
+    expect(peak.sufficient).toBe(false);
+    // 20 时总用量 = 1000 + 400（b 的增量），a 重置与 b 存量都不污染
+    expect(peak.hours[20].totalBytes).toBe(1400);
+    expect(peak.hours[20].avgBytes).toBe(700);
+  });
+
   it('deletes legacy region distribution caches', async () => {
     const deleted = [];
     await cleanupLegacyKvCache({

@@ -270,6 +270,62 @@ export function computePerSubRates(intervals = [], lastRecordAt = null, todaySta
       || (b.last1hBytesPerHour || 0) - (a.last1hBytesPerHour || 0));
 }
 
+/**
+ * 用量高峰时段画像：近 33 天（小时快照保留期）按北京时间 0–23 时汇总。
+ * intervals 为已通过口径过滤的相邻快照区间（逐订阅做差、重置/新订阅基线已排除、
+ * 间隔超过 4 小时不计），与时段统计共用同一次分配，零新增 KV 读写。
+ * 每小时平均用量 = 该时段总用量 / 该时段实际记录的小时数（记录不足 30 分钟不给平均）；
+ * 覆盖天数不足 3 天标 sufficient=false，前端只提示不画图。
+ */
+export function computePeakProfile(intervals = []) {
+  const hours = Array.from({ length: 24 }, (_, hour) => ({ hour, bytes: 0, recordedMs: 0 }));
+  const dates = new Set();
+  for (const interval of intervals) {
+    const intervalMs = interval.end - interval.start;
+    if (intervalMs <= 0) continue;
+    let cursor = interval.start;
+    while (cursor < interval.end) {
+      const shifted = new Date(cursor + BEIJING_OFFSET_MS);
+      const dateKey = `${shifted.getUTCFullYear()}-${pad2(shifted.getUTCMonth() + 1)}-${pad2(shifted.getUTCDate())}`;
+      const hour = shifted.getUTCHours();
+      const boundaryTs = Date.UTC(
+        shifted.getUTCFullYear(), shifted.getUTCMonth(), shifted.getUTCDate(), hour + 1,
+      ) - BEIJING_OFFSET_MS;
+      const segmentEnd = Math.min(interval.end, boundaryTs);
+      if (segmentEnd <= cursor) break;
+      const segmentMs = segmentEnd - cursor;
+      hours[hour].bytes += interval.bytes * (segmentMs / intervalMs);
+      hours[hour].recordedMs += segmentMs;
+      dates.add(dateKey);
+      cursor = segmentEnd;
+    }
+  }
+  const totalBytes = hours.reduce((sum, slot) => sum + slot.bytes, 0);
+  const nightBytes = hours.slice(0, 6).reduce((sum, slot) => sum + slot.bytes, 0);
+  const hourRows = hours.map((slot) => ({
+    hour: slot.hour,
+    totalBytes: Math.round(slot.bytes),
+    avgBytes: slot.recordedMs >= 30 * 60 * 1000
+      ? Math.round(slot.bytes / (slot.recordedMs / HOUR_MS))
+      : null,
+    recordedMinutes: Math.round(slot.recordedMs / 60000),
+    share: totalBytes > 0 ? Math.round((slot.bytes / totalBytes) * 1000) / 10 : 0,
+  }));
+  const peak = hourRows
+    .filter((row) => row.avgBytes !== null)
+    .sort((a, b) => b.avgBytes - a.avgBytes)[0] || null;
+  return {
+    days: dates.size,
+    sufficient: dates.size >= 3,
+    totalBytes: Math.round(totalBytes),
+    nightBytes: Math.round(nightBytes),
+    nightShare: totalBytes > 0 ? Math.round((nightBytes / totalBytes) * 1000) / 10 : 0,
+    peakHour: peak ? peak.hour : null,
+    peakAvgBytes: peak ? peak.avgBytes : 0,
+    hours: hourRows,
+  };
+}
+
 export function aggregatePeriodUsage(entries = [], now = Date.now()) {
   const normalized = (Array.isArray(entries) ? entries : [])
     .filter((entry) => Number.isFinite(Number(entry?.ts)) && Number.isFinite(Number(entry?.totalUsed)))
@@ -418,5 +474,6 @@ export function aggregatePeriodUsage(entries = [], now = Date.now()) {
         beijingDateStartTimestamp(today),
       ),
     },
+    peakProfile: computePeakProfile(validIntervals),
   };
 }

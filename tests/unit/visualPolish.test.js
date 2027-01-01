@@ -108,3 +108,69 @@ describe('visual polish 1/2/3/5', () => {
     expect(wrapper.findAll('.skeleton-block').length).toBeGreaterThanOrEqual(15);
   });
 });
+
+describe('title icons / bar endpoint dot / peak profile tab', () => {
+  beforeEach(() => {
+    localStorage.clear();
+    vi.stubGlobal('requestAnimationFrame', (cb) => { cb(performance.now() + 1000); return 1; });
+    vi.stubGlobal('cancelAnimationFrame', () => {});
+  });
+
+  it('section titles carry unified 16px line icons', () => {
+    const wrapper = mount(Overview, { props: { subscriptions: [sub], history, periodUsage: null, page: 'analysis' } });
+    const icons = wrapper.findAll('.card-title-icon');
+    expect(icons.length).toBeGreaterThanOrEqual(3);
+    expect(icons[0].classes()).toContain('h-4');
+    expect(icons[0].classes()).toContain('w-4');
+    expect(icons[0].attributes('stroke')).toBe('currentColor');
+    wrapper.unmount();
+  });
+
+  it('peak profile tab renders 24 columns, peak and night share', async () => {
+    const hours = Array.from({ length: 24 }, (_, hour) => ({
+      hour,
+      totalBytes: hour === 20 ? 40 * GB : GB,
+      avgBytes: hour === 20 ? 4 * GB : hour === 2 ? 0.5 * GB : 0.2 * GB,
+      recordedMinutes: 600,
+      share: hour === 20 ? 30 : 3,
+    }));
+    const wrapper = mount(Overview, {
+      props: {
+        subscriptions: [sub], history, page: 'analysis',
+        periodUsage: {
+          entryCount: 200, ranges: [], rates: { last1h: null, last3h: null, last6h: null, perSub: [] },
+          todayPeak: { peakHour: 20, peakBytes: GB },
+          peakProfile: { days: 10, sufficient: true, totalBytes: 60 * GB, nightBytes: 6 * GB, nightShare: 10, peakHour: 20, peakAvgBytes: 4 * GB, hours },
+        },
+      },
+    });
+    const tab = wrapper.findAll('button').find((b) => b.text() === '高峰时段');
+    expect(tab).toBeTruthy();
+    await tab.trigger('click');
+    expect(wrapper.findAll('.peak-col')).toHaveLength(24);
+    const panel = wrapper.find('.peak-profile');
+    expect(panel.text()).toContain('最忙');
+    expect(panel.text()).toContain('20 时');
+    expect(panel.text()).toContain('深夜 0–5 时占');
+    expect(panel.text()).toContain('10.0%');
+    wrapper.unmount();
+  });
+
+  it('peak profile shows accumulation hint when data insufficient', async () => {
+    const wrapper = mount(Overview, {
+      props: {
+        subscriptions: [sub], history, page: 'analysis',
+        periodUsage: {
+          entryCount: 10, ranges: [], rates: { last1h: null, last3h: null, last6h: null, perSub: [] },
+          todayPeak: { peakHour: null, peakBytes: 0 },
+          peakProfile: { days: 2, sufficient: false, totalBytes: 0, nightBytes: 0, nightShare: 0, peakHour: null, peakAvgBytes: 0, hours: [] },
+        },
+      },
+    });
+    const tab = wrapper.findAll('button').find((b) => b.text() === '高峰时段');
+    await tab.trigger('click');
+    expect(wrapper.find('.peak-profile').text()).toContain('至少 3 天');
+    expect(wrapper.findAll('.peak-col')).toHaveLength(0);
+    wrapper.unmount();
+  });
+});

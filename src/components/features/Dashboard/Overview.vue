@@ -11,6 +11,7 @@ import { buildForecastPoints } from '../../../lib/trendForecast.js';
 import { getSubColor } from '../../../lib/subColors.js';
 import { computeMonthForecast } from '../../../lib/trafficAnalysis.js';
 import { remainingTitle } from '../../../lib/pageTitle.js';
+import CardTitleIcon from '../../ui/CardTitleIcon.vue';
 
 const props = defineProps({
   subscriptions: { type: Array, default: () => [] },
@@ -751,6 +752,18 @@ const monthBarWidth = (row) => {
 
 // 速率表抽屉：点近1/3/6小时才展开该时段的共用量与逐订阅明细，默认全收起
 const openRateKey = ref(null);
+// 用量高峰时段画像：后端搭现有小时快照算近 33 天 0–23 时平均用量（零额外请求）
+const peakProfile = computed(() => props.periodUsage?.peakProfile || null);
+const rateTab = ref('rates');
+const selectedPeakHour = ref(null);
+const peakMaxAvg = computed(() => Math.max(...(peakProfile.value?.hours || []).map((h) => h.avgBytes || 0), 1));
+const peakBarHeight = (slot) => (slot.avgBytes ? Math.max(3, Math.round((slot.avgBytes / peakMaxAvg.value) * 100)) : 0);
+const peakDetail = computed(() => {
+  const hours = peakProfile.value?.hours || [];
+  const hour = selectedPeakHour.value ?? peakProfile.value?.peakHour;
+  return hours.find((h) => h.hour === hour) || null;
+});
+
 // 合并部件的页签：排行/环比、预测/日历、时段/今日曲线
 const rankCompareTab = ref('ranking');
 const forecastHeatTab = ref('forecast');
@@ -1005,6 +1018,7 @@ watch(
       <!-- 标题 + 模式切换 / 自定义布局（右上角小控件） -->
       <div class="mt-3 flex items-center justify-between gap-2">
         <p class="flex min-w-0 items-center gap-2 text-sm font-medium text-gray-500 dark:text-gray-400">
+          <CardTitleIcon name="total" />
           <span class="shrink-0">{{ remainingFirst ? '剩余总流量' : '总流量' }}</span>
           <span v-if="totalTraffic.hasData && !isDashboard" class="rounded-full bg-emerald-50 px-2 py-0.5 text-xs font-semibold tabular-nums text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300">
             {{ (remainingFirst ? 100 - totalTraffic.percent : totalTraffic.percent).toFixed(1) }}%
@@ -1152,6 +1166,7 @@ watch(
     <div ref="dashboardGridRef" v-show="visibleSectionCount > 0" :class="isDashboard ? 'dashboard-grid' : 'flex flex-col overflow-hidden rounded-3xl bg-white/90 shadow-sm ring-1 ring-black/5 dark:bg-gray-900/70 dark:ring-white/5'">
       <div v-show="inPage('usage') && !isSectionHidden('usage')" :style="{ order: sectionOrderIndex('usage') }" class="section-wide border-t border-gray-100 first:border-t-0 dark:border-white/5">
         <button class="flex w-full items-center gap-2 px-4 py-3 text-left sm:gap-3 sm:px-5 sm:py-3.5" @click="toggleSection('usage')">
+          <CardTitleIcon name="usage" />
           <span class="shrink-0 whitespace-nowrap text-[15px] font-semibold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">各订阅流量使用率</span>
           <span class="ml-auto min-w-0 break-words text-right text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.usage }}</span>
           <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.usage }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
@@ -1183,6 +1198,7 @@ watch(
       </div>
       <div v-show="inPage('trend') && !isSectionHidden('trend')" :style="{ order: sectionOrderIndex('trend') }" class="section-wide border-t border-gray-100 first:border-t-0 dark:border-white/5">
         <button class="flex w-full items-center gap-2 px-4 py-3 text-left sm:gap-3 sm:px-5 sm:py-3.5" @click="toggleSection('trend')">
+          <CardTitleIcon name="trend" />
           <span class="shrink-0 whitespace-nowrap text-[15px] font-semibold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">每日流量用量</span>
           <span class="ml-auto min-w-0 break-words text-right text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.trend }}</span>
           <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.trend }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
@@ -1359,6 +1375,7 @@ watch(
       </div>
       <div v-show="inPage('periods') && !isSectionHidden('periods')" :style="{ order: sectionOrderIndex('periods') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
         <button class="flex w-full items-center gap-2 px-4 py-3 text-left sm:gap-3 sm:px-5 sm:py-3.5" @click="toggleSection('periods')">
+          <CardTitleIcon name="periods" />
           <span class="shrink-0 whitespace-nowrap text-[15px] font-semibold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">时段流量消耗</span>
           <span class="ml-auto min-w-0 break-words text-right text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.periods }}</span>
           <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.periods }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
@@ -1498,11 +1515,17 @@ watch(
       </div>
       <div v-show="inPage('rate') && !isSectionHidden('rate')" :style="{ order: sectionOrderIndex('rate') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
         <button class="flex w-full items-center gap-2 px-4 py-3 text-left sm:gap-3 sm:px-5 sm:py-3.5" @click="toggleSection('rate')">
+          <CardTitleIcon name="rate" />
           <span class="shrink-0 whitespace-nowrap text-[15px] font-semibold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">用量速率表</span>
           <span class="ml-auto min-w-0 break-words text-right text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.rate }}</span>
           <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.rate }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
         </button>
         <div v-show="isDashboard || openSections.rate" class="px-4 pb-4 sm:px-5">
+          <div class="mb-3 inline-flex max-w-full overflow-x-auto rounded-full bg-gray-100 p-0.5 dark:bg-gray-800">
+            <button class="press-feedback shrink-0 rounded-full px-3 py-1 text-xs transition-colors" :class="rateTab === 'rates' ? 'bg-white font-medium text-gray-800 shadow-sm dark:bg-gray-700 dark:text-white' : 'text-gray-500 dark:text-gray-400'" @click="rateTab = 'rates'">用量速率</button>
+            <button class="press-feedback shrink-0 rounded-full px-3 py-1 text-xs transition-colors" :class="rateTab === 'peak' ? 'bg-white font-medium text-gray-800 shadow-sm dark:bg-gray-700 dark:text-white' : 'text-gray-500 dark:text-gray-400'" @click="rateTab = 'peak'">高峰时段</button>
+          </div>
+          <div v-show="rateTab === 'rates'" class="tab-panel">
           <div class="overflow-hidden rounded-2xl ring-1 ring-gray-100 dark:ring-white/5">
             <div v-for="card in rateCards" :key="card.key" class="border-b border-gray-100 last:border-b-0 dark:border-white/5">
               <button class="flex w-full items-center gap-2 bg-gray-50/70 px-3.5 py-3 text-left transition-colors hover:bg-gray-50 dark:bg-white/5 dark:hover:bg-white/10" @click="toggleRateDrawer(card.key)">
@@ -1553,10 +1576,58 @@ watch(
           <p class="mt-3 text-[11px] leading-relaxed tabular-nums text-gray-400">
             按每 25 分钟快照逐订阅做差计算（重置与新订阅存量不计）<span v-if="usageRates?.lastRecordAt"> · 最近记录 {{ formatPeriodRecordTime(usageRates.lastRecordAt) }}</span>
           </p>
+          </div>
+          <div v-show="rateTab === 'peak'" class="tab-panel peak-profile">
+            <template v-if="peakProfile?.sufficient">
+              <p class="text-[13px] tabular-nums text-gray-500 dark:text-gray-400">
+                近 {{ peakProfile.days }} 天平均每小时用量 · 最忙
+                <span class="font-semibold text-teal-700 dark:text-teal-300">{{ peakProfile.peakHour }} 时</span>
+                （平均 {{ formatBytes(peakProfile.peakAvgBytes) }}/小时）· 深夜 0–5 时占
+                <span class="font-semibold text-indigo-500 dark:text-indigo-300">{{ peakProfile.nightShare.toFixed(1) }}%</span>
+              </p>
+              <div class="mt-3 flex h-28 items-end gap-[2px]" role="img" aria-label="24 小时平均用量分布">
+                <button
+                  v-for="slot in peakProfile.hours"
+                  :key="slot.hour"
+                  class="peak-col group flex min-w-0 flex-1 flex-col items-center justify-end self-stretch"
+                  :title="`${slot.hour} 时`"
+                  @click="selectedPeakHour = slot.hour"
+                >
+                  <span
+                    class="w-full rounded-t transition-all duration-500"
+                    :class="slot.hour === peakProfile.peakHour
+                      ? 'bg-teal-600 dark:bg-teal-400'
+                      : slot.hour < 6
+                        ? 'bg-indigo-300/80 dark:bg-indigo-400/60'
+                        : 'bg-teal-300/80 dark:bg-teal-500/50'"
+                    :style="{ height: peakBarHeight(slot) + '%' }"
+                  ></span>
+                </button>
+              </div>
+              <div class="mt-1 flex gap-[2px] text-[9px] tabular-nums text-gray-400">
+                <span v-for="slot in peakProfile.hours" :key="slot.hour" class="min-w-0 flex-1 text-center">{{ slot.hour % 3 === 0 ? slot.hour : '' }}</span>
+              </div>
+              <p v-if="peakDetail" class="mt-2.5 text-[12px] tabular-nums text-gray-500 dark:text-gray-400">
+                <span class="font-semibold text-gray-800 dark:text-gray-100">{{ peakDetail.hour }} 时</span>
+                <template v-if="peakDetail.avgBytes !== null">平均 {{ formatBytes(peakDetail.avgBytes) }}/小时 · 占全天 {{ peakDetail.share.toFixed(1) }}%</template>
+                <template v-else>这个时段记录还不足</template>
+                <span v-if="peakDetail.hour < 6" class="ml-1 rounded-full bg-indigo-50 px-1.5 py-0.5 text-[10px] font-medium text-indigo-500 dark:bg-indigo-500/10 dark:text-indigo-300">深夜</span>
+              </p>
+              <p class="mt-1.5 flex items-center gap-3 text-[11px] text-gray-400">
+                <span class="flex items-center gap-1"><span class="h-2 w-2 rounded-sm bg-teal-600 dark:bg-teal-400"></span>最忙时段</span>
+                <span class="flex items-center gap-1"><span class="h-2 w-2 rounded-sm bg-indigo-300/80 dark:bg-indigo-400/60"></span>深夜 0–5 时</span>
+                <span>点柱子看该时段</span>
+              </p>
+            </template>
+            <p v-else class="text-sm text-gray-400">
+              高峰时段画像需要至少 3 天的小时记录，目前已记录 {{ peakProfile?.days || 0 }} 天，攒够后自动显示。
+            </p>
+          </div>
         </div>
       </div>
       <div v-show="inPage('ranking') && !isSectionHidden('ranking')" :style="{ order: sectionOrderIndex('ranking') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
         <button class="flex w-full items-center gap-2 px-4 py-3 text-left sm:gap-3 sm:px-5 sm:py-3.5" @click="toggleSection('ranking')">
+          <CardTitleIcon name="ranking" />
           <span class="shrink-0 whitespace-nowrap text-[15px] font-semibold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">排行与环比</span>
           <span class="ml-auto min-w-0 break-words text-right text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.ranking }}</span>
           <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.ranking }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
@@ -1660,6 +1731,7 @@ watch(
       </div>
       <div v-show="inPage('forecast') && !isSectionHidden('forecast')" :style="{ order: sectionOrderIndex('forecast') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
         <button class="flex w-full items-center gap-2 px-4 py-3 text-left sm:gap-3 sm:px-5 sm:py-3.5" @click="toggleSection('forecast')">
+          <CardTitleIcon name="forecast" />
           <span class="shrink-0 whitespace-nowrap text-[15px] font-semibold tracking-tight text-gray-800 dark:text-gray-100 sm:text-base">预测与日历</span>
           <span class="ml-auto min-w-0 break-words text-right text-[13px] font-medium tabular-nums text-teal-700 dark:text-teal-300 sm:text-sm">{{ sectionSummaries.forecast }}</span>
           <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.forecast }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
