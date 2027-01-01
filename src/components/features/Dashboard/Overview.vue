@@ -9,7 +9,7 @@ import {
 import { computeForecastInterval } from '../../../lib/forecastInterval.js';
 import { buildForecastPoints } from '../../../lib/trendForecast.js';
 import { getSubColor } from '../../../lib/subColors.js';
-import { computeMonthForecast, computeStabilityProfiles } from '../../../lib/trafficAnalysis.js';
+import { computeMonthForecast } from '../../../lib/trafficAnalysis.js';
 import { remainingTitle } from '../../../lib/pageTitle.js';
 
 const props = defineProps({
@@ -704,65 +704,6 @@ const ratePerSub = computed(() => {
   }));
 });
 
-// 突增溯源：后端搭小时快照算好的近 14 天每日总量/峰值小时/贡献最大订阅（零额外请求）
-// 异常标记复用每日折线图同一判定（单日超过中位日用量×可调阈值）；
-// 列表显示用量最高的 7 天，异常日即使不在前 7 也补进来并置顶，没有异常日时照常显示最高几天
-const surgeRows = computed(() => {
-  const weekdays = ['周日', '周一', '周二', '周三', '周四', '周五', '周六'];
-  const days = (props.periodUsage?.surgeDays || []).map((day) => ({
-    ...day,
-    anomaly: anomalyDates.value.has(day.date),
-    label: `${Number(day.date.slice(5, 7))}月${Number(day.date.slice(8, 10))}日`,
-    weekday: weekdays[new Date(Date.parse(day.date)).getUTCDay()],
-  }));
-  const included = new Map(
-    [...days].sort((a, b) => b.totalBytes - a.totalBytes).slice(0, 7).map((d) => [d.date, d]),
-  );
-  for (const day of days) {
-    if (day.anomaly && !included.has(day.date)) included.set(day.date, day);
-  }
-  const sorted = [...included.values()].sort(
-    (a, b) => Number(b.anomaly) - Number(a.anomaly) || b.totalBytes - a.totalBytes,
-  );
-  // 纯展示派生：当天相对用量条宽（对列表最高天）、峰值小时条宽（对当天最高峰值）与占当天百分比
-  const maxTotal = Math.max(...sorted.map((d) => d.totalBytes), 1);
-  const rows = sorted.map((day) => {
-    const maxPeak = Math.max(...(day.peakHours || []).map((p) => p.bytes), 1);
-    return {
-      ...day,
-      barWidth: Math.max(3, Math.round((day.totalBytes / maxTotal) * 100)),
-      peakHours: (day.peakHours || []).map((peak) => ({
-        ...peak,
-        barWidth: Math.max(3, Math.round((peak.bytes / maxPeak) * 100)),
-        shareOfDay: day.totalBytes > 0 ? Math.round((peak.bytes / day.totalBytes) * 1000) / 10 : 0,
-      })),
-    };
-  });
-  return {
-    rows,
-    anomalyCount: days.filter((d) => d.anomaly).length,
-    totalDays: days.length,
-  };
-});
-const openSurgeDate = ref(null); // null=默认展开第一行，''=全部收起
-const effectiveOpenSurgeDate = computed(() =>
-  openSurgeDate.value === null ? surgeRows.value.rows[0]?.date : openSurgeDate.value,
-);
-const toggleSurgeDay = (date) => {
-  openSurgeDate.value = effectiveOpenSurgeDate.value === date ? '' : date;
-};
-
-// 用量稳定性画像：纯前端用每日快照算中位/P90/CV 并分类（零额度）
-const stabilityRows = computed(() => computeStabilityProfiles(props.history));
-const stabilityBadgeClass = (row) =>
-  row.category === '稳定型'
-    ? 'bg-teal-50 text-teal-700 dark:bg-teal-500/10 dark:text-teal-300'
-    : row.category === '波动型'
-      ? 'bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-300'
-      : row.category === '突发型'
-        ? 'bg-red-50 text-red-600 dark:bg-red-500/10 dark:text-red-300'
-        : 'bg-gray-100 text-gray-400 dark:bg-gray-800';
-
 // 本月用量预测：纯前端，本月已用 + 近 7 个完整日日均 × 本月剩余天数（零额度）
 const monthForecast = computed(() => computeMonthForecast(props.history));
 const monthBarWidth = (row) => {
@@ -772,7 +713,6 @@ const monthBarWidth = (row) => {
 
 // 速率表抽屉：点近1/3/6小时才展开该时段的共用量与逐订阅明细，默认全收起
 const openRateKey = ref(null);
-const rateTab = ref('rate');
 // 合并部件的页签：排行/环比、预测/日历、时段/今日曲线
 const rankCompareTab = ref('ranking');
 const forecastHeatTab = ref('forecast');
@@ -1504,11 +1444,6 @@ watch(
           <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300 dark:text-gray-500" :class="{ 'rotate-180': openSections.rate }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
         </button>
         <div v-show="isDashboard || openSections.rate" class="px-4 pb-4 sm:px-5">
-            <div class="mb-3 inline-flex max-w-full overflow-x-auto rounded-full bg-gray-100 p-0.5 dark:bg-gray-800">
-              <button class="shrink-0 rounded-full px-3 py-1 text-xs transition-colors" :class="rateTab === 'rate' ? 'bg-white font-medium text-gray-800 shadow-sm dark:bg-gray-700 dark:text-white' : 'text-gray-500 dark:text-gray-400'" @click="rateTab = 'rate'">用量速率</button>
-              <button class="shrink-0 rounded-full px-3 py-1 text-xs transition-colors" :class="rateTab === 'surge' ? 'bg-white font-medium text-gray-800 shadow-sm dark:bg-gray-700 dark:text-white' : 'text-gray-500 dark:text-gray-400'" @click="rateTab = 'surge'">突增溯源</button>
-            </div>
-            <div v-show="rateTab === 'rate'">
           <div class="overflow-hidden rounded-2xl ring-1 ring-gray-100 dark:ring-white/5">
             <div v-for="card in rateCards" :key="card.key" class="border-b border-gray-100 last:border-b-0 dark:border-white/5">
               <button class="flex w-full items-center gap-2 bg-gray-50/70 px-3.5 py-3 text-left transition-colors hover:bg-gray-50 dark:bg-white/5 dark:hover:bg-white/10" @click="toggleRateDrawer(card.key)">
@@ -1559,69 +1494,6 @@ watch(
           <p class="mt-3 text-[11px] leading-relaxed tabular-nums text-gray-400">
             按每 25 分钟快照逐订阅做差计算（重置与新订阅存量不计）<span v-if="usageRates?.lastRecordAt"> · 最近记录 {{ formatPeriodRecordTime(usageRates.lastRecordAt) }}</span>
           </p>
-            </div>
-            <div v-show="rateTab === 'surge'">
-              <p class="text-[11px] leading-relaxed tabular-nums text-gray-400">
-                近 14 天 · 异常 = 超过中位日用量 {{ anomalyThreshold }} 倍 · 点日期看峰值小时
-              </p>
-              <template v-if="surgeRows.rows.length">
-                <p v-if="!surgeRows.anomalyCount" class="mt-2 text-xs text-gray-400">近 14 天没有异常日，以下是用量最高的几天。</p>
-                <div class="mt-2 overflow-hidden rounded-2xl ring-1 ring-gray-100 dark:ring-white/5">
-                  <div v-for="day in surgeRows.rows" :key="day.date" class="border-b border-gray-100 last:border-b-0 dark:border-white/5">
-                    <button class="block w-full px-3.5 py-2.5 text-left" @click="toggleSurgeDay(day.date)">
-                      <span class="flex items-center gap-2">
-                        <span class="shrink-0 whitespace-nowrap text-sm font-semibold text-gray-800 dark:text-gray-100">{{ day.label }}</span>
-                        <span class="hidden shrink-0 text-[11px] text-gray-400 min-[380px]:inline">{{ day.weekday }}</span>
-                        <span v-if="day.anomaly" class="shrink-0 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">异常偏高</span>
-                        <span class="ml-auto shrink-0 whitespace-nowrap text-[15px] font-bold tabular-nums tracking-tight text-gray-900 dark:text-white">{{ formatBytes(day.totalBytes) }}</span>
-                        <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300" :class="{ 'rotate-180': effectiveOpenSurgeDate === day.date }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
-                      </span>
-                      <span class="mt-1.5 block h-1.5 overflow-hidden rounded-full bg-gray-100 dark:bg-white/10">
-                        <span class="block h-full rounded-full" :class="day.anomaly ? 'bg-amber-400' : 'bg-teal-500'" :style="{ width: day.barWidth + '%' }"></span>
-                      </span>
-                      <span v-if="day.topSub" class="mt-1 flex items-center gap-1 text-[11px] tabular-nums text-gray-400">
-                        <span class="h-2 w-2 shrink-0 rounded-full" :style="{ background: getSubColor(day.topSub.id) || '#94a3b8' }"></span>
-                        <span class="min-w-0 flex-1 break-words">{{ day.topSub.name }}</span>
-                        <span class="shrink-0 whitespace-nowrap">占当天 {{ day.topSub.share }}%</span>
-                      </span>
-                    </button>
-                    <div v-show="effectiveOpenSurgeDate === day.date" class="px-3.5 pb-3">
-                      <div v-if="day.topSub" class="rounded-lg px-2.5 py-1.5 text-[12px] tabular-nums" :class="day.anomaly ? 'bg-amber-50/80 dark:bg-amber-500/10' : 'bg-teal-50/70 dark:bg-teal-500/10'">
-                        <p class="flex items-center gap-1.5">
-                          <span class="shrink-0 text-gray-400">贡献最大</span>
-                          <span class="h-2 w-2 shrink-0 rounded-full" :style="{ background: getSubColor(day.topSub.id) || '#94a3b8' }"></span>
-                          <span class="min-w-0 flex-1 break-words font-semibold text-gray-800 dark:text-gray-100">{{ day.topSub.name }}</span>
-                        </p>
-                        <p class="mt-0.5 flex items-center justify-between gap-2">
-                          <span class="shrink-0 whitespace-nowrap font-semibold text-gray-800 dark:text-gray-100">{{ formatBytes(day.topSub.bytes) }}</span>
-                          <span class="shrink-0 whitespace-nowrap text-gray-400">占当天 {{ day.topSub.share }}%</span>
-                        </p>
-                      </div>
-                      <div class="mt-2 space-y-1.5">
-                        <div v-for="peak in day.peakHours" :key="peak.hour">
-                          <div class="flex items-center gap-2">
-                            <span class="w-10 shrink-0 whitespace-nowrap text-[13px] font-semibold tabular-nums text-gray-700 dark:text-gray-200">{{ peak.hour }}时</span>
-                            <span class="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-gray-100 dark:bg-white/10">
-                              <span class="block h-full rounded-full" :class="day.anomaly ? 'bg-amber-400' : 'bg-teal-500'" :style="{ width: peak.barWidth + '%' }"></span>
-                            </span>
-                            <span class="w-[76px] shrink-0 whitespace-nowrap text-right text-[13px] font-semibold tabular-nums text-gray-800 dark:text-gray-100">{{ formatBytes(peak.bytes) }}</span>
-                          </div>
-                          <div v-if="peak.topSub" class="ml-12 mt-0.5 text-[11px] tabular-nums text-gray-400">
-                            <p class="flex items-center gap-1.5">
-                              <span class="h-2 w-2 shrink-0 rounded-full" :style="{ background: getSubColor(peak.topSub.id) || '#94a3b8' }"></span>
-                              <span class="min-w-0 break-words">主要来自 {{ peak.topSub.name }}</span>
-                            </p>
-                            <p class="ml-3.5 whitespace-nowrap">占该小时 {{ peak.topSub.share }}% · 占当天 {{ peak.shareOfDay }}%</p>
-                          </div>
-                        </div>
-                      </div>
-                      <p v-if="day.coveragePercent < 80" class="mt-2 text-[11px] tabular-nums text-gray-400">当天快照覆盖约 {{ day.coveragePercent.toFixed(0) }}%，实际用量可能更高。</p>
-                    </div>
-                  </div>
-                </div>
-              </template>
-              <p v-else class="mt-2 text-sm leading-relaxed text-gray-400">突增数据记录中，小时快照攒够后这里会列出用量最高的日子与峰值小时。</p>
-            </div>
         </div>
       </div>
       <div v-show="inPage('ranking') && !isSectionHidden('ranking')" :style="{ order: sectionOrderIndex('ranking') }" class="border-t border-gray-100 first:border-t-0 dark:border-white/5">
@@ -1634,7 +1506,6 @@ watch(
             <div class="mb-3 inline-flex max-w-full overflow-x-auto rounded-full bg-gray-100 p-0.5 dark:bg-gray-800">
               <button class="shrink-0 rounded-full px-3 py-1 text-xs transition-colors" :class="rankCompareTab === 'ranking' ? 'bg-white font-medium text-gray-800 shadow-sm dark:bg-gray-700 dark:text-white' : 'text-gray-500 dark:text-gray-400'" @click="rankCompareTab = 'ranking'">订阅流量排行</button>
               <button class="shrink-0 rounded-full px-3 py-1 text-xs transition-colors" :class="rankCompareTab === 'compare' ? 'bg-white font-medium text-gray-800 shadow-sm dark:bg-gray-700 dark:text-white' : 'text-gray-500 dark:text-gray-400'" @click="rankCompareTab = 'compare'">用量环比</button>
-              <button class="shrink-0 rounded-full px-3 py-1 text-xs transition-colors" :class="rankCompareTab === 'stability' ? 'bg-white font-medium text-gray-800 shadow-sm dark:bg-gray-700 dark:text-white' : 'text-gray-500 dark:text-gray-400'" @click="rankCompareTab = 'stability'">稳定性画像</button>
             </div>
             <div v-show="rankCompareTab === 'ranking'">
           <template v-if="activeRanking">
@@ -1725,36 +1596,6 @@ watch(
             </div>
           </div>
           <p v-else class="text-sm leading-relaxed text-gray-400">环比数据记录中，攒够两天快照后这里会显示日、周环比。</p>
-            </div>
-            <div v-show="rankCompareTab === 'stability'">
-              <p class="text-[11px] leading-relaxed tabular-nums text-gray-400">近 33 天日用量统计 · CV = 标准差 / 日均，越小越稳定，耗尽预测也越可信</p>
-              <div v-if="stabilityRows.length" class="mt-2 space-y-1">
-                <div v-for="row in stabilityRows" :key="row.id" class="rounded-2xl px-3 py-2.5">
-                  <div class="flex items-center gap-2">
-                    <span class="h-2 w-2 shrink-0 rounded-full" :style="{ background: getSubColor(row.id) || '#94a3b8' }"></span>
-                    <span class="min-w-0 flex-1 truncate text-sm font-semibold text-gray-700 dark:text-gray-200" :title="row.name">{{ row.name }}</span>
-                    <span class="shrink-0 rounded-full px-2 py-0.5 text-[11px] font-medium" :class="stabilityBadgeClass(row)">{{ row.category || row.note }}</span>
-                  </div>
-                  <div v-if="row.category" class="mt-2 grid grid-cols-3 gap-x-2">
-                    <div class="min-w-0">
-                      <p class="text-[11px] text-gray-400">中位/天</p>
-                      <p class="whitespace-nowrap text-[12px] font-semibold tabular-nums text-gray-800 dark:text-gray-100">{{ formatBytes(row.medianDaily) }}</p>
-                    </div>
-                    <div class="min-w-0">
-                      <p class="text-[11px] text-gray-400">P90/天</p>
-                      <p class="whitespace-nowrap text-[12px] font-semibold tabular-nums text-gray-800 dark:text-gray-100">{{ formatBytes(row.p90Daily) }}</p>
-                    </div>
-                    <div class="min-w-0">
-                      <p class="text-[11px] text-gray-400">CV</p>
-                      <p class="whitespace-nowrap text-[12px] font-semibold tabular-nums text-gray-800 dark:text-gray-100">{{ row.cv.toFixed(2) }}</p>
-                    </div>
-                  </div>
-                  <p class="mt-1.5 text-[11px] leading-relaxed tabular-nums text-gray-400">
-                    日均 {{ formatBytes(row.avgDaily) }} · 周期总用量 {{ formatBytes(row.totalBytes) }} · 已记录 {{ row.coveredDays }} 天<template v-if="row.note === '数据不足'">，攒够 4 天后分类</template>
-                  </p>
-                </div>
-              </div>
-              <p v-else class="mt-2 text-sm leading-relaxed text-gray-400">稳定性数据记录中，攒够两天快照后这里会按订阅显示日用量波动。</p>
             </div>
         </div>
       </div>

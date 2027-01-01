@@ -1,5 +1,5 @@
 /**
- * 流量分析页新增计算：用量稳定性画像 + 本月用量预测。
+ * 流量分析页计算：本月用量预测。
  * 纯前端，用已拉取的每日快照算，零额外 Cloudflare 额度。
  *
  * 逐订阅做差口径与现有排行/预测一致：只对相邻快照里前后都存在的订阅做差，
@@ -54,72 +54,6 @@ function subIntervals(history) {
     }
   }
   return { points, intervals };
-}
-
-const weightedQuantile = (samples, q) => {
-  const sorted = [...samples].sort((a, b) => a.rate - b.rate);
-  const totalWeight = sorted.reduce((a, s) => a + s.weight, 0);
-  if (!totalWeight) return null;
-  const threshold = q * totalWeight;
-  let cumulative = 0;
-  for (const sample of sorted) {
-    cumulative += sample.weight;
-    if (cumulative >= threshold) return sample.rate;
-  }
-  return sorted[sorted.length - 1].rate;
-};
-
-/**
- * 用量稳定性画像：每个订阅近 33 天（快照保留期）的日用量序列统计。
- * 每个相邻快照区间是一个样本，日用量率 = diff / gapDays，权重 = gapDays；
- * 零用量日是真实样本计入，重置区间排除。覆盖天数不足 4 天标「数据不足」。
- * 分类：CV（标准差/日均）< 0.5 稳定型，0.5–1 波动型，> 1 突发型。
- * 按周期总用量降序。
- */
-export function computeStabilityProfiles(history = []) {
-  const { intervals } = subIntervals(history);
-  const bySub = new Map();
-  for (const interval of intervals) {
-    if (interval.reset) continue;
-    if (!bySub.has(interval.id)) {
-      bySub.set(interval.id, { id: interval.id, name: interval.name, samples: [] });
-    }
-    const row = bySub.get(interval.id);
-    row.name = interval.name;
-    row.samples.push({ rate: interval.diff / interval.gapDays, weight: interval.gapDays });
-  }
-
-  return [...bySub.values()]
-    .map((row) => {
-      const coveredDays = row.samples.reduce((a, s) => a + s.weight, 0);
-      const totalBytes = row.samples.reduce((a, s) => a + s.rate * s.weight, 0);
-      const avgDaily = coveredDays > 0 ? totalBytes / coveredDays : 0;
-      const base = {
-        id: row.id,
-        name: row.name,
-        coveredDays,
-        totalBytes: Math.round(totalBytes),
-        avgDaily: Math.round(avgDaily),
-        medianDaily: null,
-        p90Daily: null,
-        cv: null,
-        category: null,
-        note: null,
-      };
-      if (coveredDays < 4) return { ...base, note: '数据不足' };
-      if (!(avgDaily > 0)) return { ...base, note: '近期无用量' };
-      const variance =
-        row.samples.reduce((a, s) => a + s.weight * (s.rate - avgDaily) ** 2, 0) / coveredDays;
-      const cv = Math.sqrt(variance) / avgDaily;
-      return {
-        ...base,
-        medianDaily: Math.round(weightedQuantile(row.samples, 0.5)),
-        p90Daily: Math.round(weightedQuantile(row.samples, 0.9)),
-        cv: Math.round(cv * 100) / 100,
-        category: cv < 0.5 ? '稳定型' : cv <= 1 ? '波动型' : '突发型',
-      };
-    })
-    .sort((a, b) => b.totalBytes - a.totalBytes || a.name.localeCompare(b.name));
 }
 
 /**
