@@ -383,25 +383,27 @@ async function handleTrafficHistory(request, env) {
 
 
 /**
- * 晨间简报只读流量摘要：用专用令牌 BRIEFING_TOKEN 保护，
+ * 只读流量摘要：用专用令牌保护（BRIEFING_TOKEN 晨间简报、
+ * TG_MISUB_TOKEN Telegram 机器人 /misub 命令，任一匹配即可），
  * 只返回昨日用量/剩余/排行数字，不含订阅链接等敏感信息。
  */
 async function handleBriefingSummary(request, env) {
     if (request.method !== 'GET') {
         return createJsonResponse('Method Not Allowed', 405);
     }
-    const expected = env.BRIEFING_TOKEN;
+    const candidates = [env.BRIEFING_TOKEN, env.TG_MISUB_TOKEN].filter(Boolean);
     const url = new URL(request.url);
     const provided = url.searchParams.get('token')
         || (request.headers.get('Authorization') || '').replace(/^Bearer\s+/i, '');
-    if (!expected || !provided || provided.length !== expected.length) {
-        return createJsonResponse({ error: 'Unauthorized' }, 401);
-    }
-    let mismatch = 0;
-    for (let i = 0; i < expected.length; i++) {
-        mismatch |= provided.charCodeAt(i) ^ expected.charCodeAt(i);
-    }
-    if (mismatch !== 0) {
+    const authorized = Boolean(provided) && candidates.some((expected) => {
+        if (provided.length !== expected.length) return false;
+        let mismatch = 0;
+        for (let i = 0; i < expected.length; i++) {
+            mismatch |= provided.charCodeAt(i) ^ expected.charCodeAt(i);
+        }
+        return mismatch === 0;
+    });
+    if (!authorized) {
         return createJsonResponse({ error: 'Unauthorized' }, 401);
     }
     if (!env.MISUB_KV) {
