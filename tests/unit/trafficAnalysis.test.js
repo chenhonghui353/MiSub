@@ -305,9 +305,18 @@ describe('Overview analysis tabs (seeded render)', () => {
     await clickTab(wrapper, '突增溯源');
     const text = wrapper.text();
     expect(text).toContain('异常偏高');
-    expect(text).toContain('21 时');
+    expect(text).toContain('21时');
     expect(text).toContain('乙机场');
     expect(text).toContain('15.000 GB');
+    // 两层行：收起行也带贡献最大订阅与占比；展开区浅底块 + 峰值小时双占比
+    expect(text).toContain('贡献最大');
+    expect(text).toContain('占当天 95.2%');
+    expect(text).toContain('主要来自 乙机场');
+    expect(text).toContain('占该小时 100% · 占当天 71.4%');
+    // 相对用量条：最高天 100%、峰值小时对当天最高峰值 100%/33%
+    const html = wrapper.html();
+    expect(html).toContain('width: 100%');
+    expect(html).toContain('width: 33%');
   });
 
   it('renders stability tab with categories', async () => {

@@ -721,10 +721,25 @@ const surgeRows = computed(() => {
   for (const day of days) {
     if (day.anomaly && !included.has(day.date)) included.set(day.date, day);
   }
+  const sorted = [...included.values()].sort(
+    (a, b) => Number(b.anomaly) - Number(a.anomaly) || b.totalBytes - a.totalBytes,
+  );
+  // 纯展示派生：当天相对用量条宽（对列表最高天）、峰值小时条宽（对当天最高峰值）与占当天百分比
+  const maxTotal = Math.max(...sorted.map((d) => d.totalBytes), 1);
+  const rows = sorted.map((day) => {
+    const maxPeak = Math.max(...(day.peakHours || []).map((p) => p.bytes), 1);
+    return {
+      ...day,
+      barWidth: Math.max(3, Math.round((day.totalBytes / maxTotal) * 100)),
+      peakHours: (day.peakHours || []).map((peak) => ({
+        ...peak,
+        barWidth: Math.max(3, Math.round((peak.bytes / maxPeak) * 100)),
+        shareOfDay: day.totalBytes > 0 ? Math.round((peak.bytes / day.totalBytes) * 1000) / 10 : 0,
+      })),
+    };
+  });
   return {
-    rows: [...included.values()].sort(
-      (a, b) => Number(b.anomaly) - Number(a.anomaly) || b.totalBytes - a.totalBytes,
-    ),
+    rows,
     anomalyCount: days.filter((d) => d.anomaly).length,
     totalDays: days.length,
   };
@@ -1547,35 +1562,52 @@ watch(
             </div>
             <div v-show="rateTab === 'surge'">
               <p class="text-[11px] leading-relaxed tabular-nums text-gray-400">
-                近 14 天按小时快照逐订阅做差 · 异常偏高 = 单日超过中位日用量 {{ anomalyThreshold }} 倍
+                近 14 天 · 异常 = 超过中位日用量 {{ anomalyThreshold }} 倍 · 点日期看峰值小时
               </p>
               <template v-if="surgeRows.rows.length">
                 <p v-if="!surgeRows.anomalyCount" class="mt-2 text-xs text-gray-400">近 14 天没有异常日，以下是用量最高的几天。</p>
                 <div class="mt-2 overflow-hidden rounded-2xl ring-1 ring-gray-100 dark:ring-white/5">
                   <div v-for="day in surgeRows.rows" :key="day.date" class="border-b border-gray-100 last:border-b-0 dark:border-white/5">
-                    <button class="flex w-full items-center gap-2 px-3.5 py-3 text-left" @click="toggleSurgeDay(day.date)">
-                      <span class="shrink-0 whitespace-nowrap text-sm font-semibold text-gray-800 dark:text-gray-100">{{ day.label }}</span>
-                      <span class="shrink-0 text-[11px] text-gray-400">{{ day.weekday }}</span>
-                      <span v-if="day.anomaly" class="shrink-0 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">异常偏高</span>
-                      <span class="ml-auto whitespace-nowrap text-[15px] font-bold tabular-nums tracking-tight text-gray-900 dark:text-white">{{ formatBytes(day.totalBytes) }}</span>
-                      <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300" :class="{ 'rotate-180': effectiveOpenSurgeDate === day.date }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
+                    <button class="block w-full px-3.5 py-2.5 text-left" @click="toggleSurgeDay(day.date)">
+                      <span class="flex items-center gap-2">
+                        <span class="shrink-0 whitespace-nowrap text-sm font-semibold text-gray-800 dark:text-gray-100">{{ day.label }}</span>
+                        <span class="shrink-0 text-[11px] text-gray-400">{{ day.weekday }}</span>
+                        <span v-if="day.anomaly" class="shrink-0 rounded-full bg-amber-50 px-2 py-0.5 text-[11px] font-medium text-amber-700 dark:bg-amber-500/10 dark:text-amber-300">异常偏高</span>
+                        <span class="ml-auto shrink-0 whitespace-nowrap text-[15px] font-bold tabular-nums tracking-tight text-gray-900 dark:text-white">{{ formatBytes(day.totalBytes) }}</span>
+                        <svg class="h-4 w-4 shrink-0 text-gray-400 transition-transform duration-300" :class="{ 'rotate-180': effectiveOpenSurgeDate === day.date }" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7" /></svg>
+                      </span>
+                      <span class="mt-1.5 flex items-center gap-2">
+                        <span class="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-gray-100 dark:bg-white/10">
+                          <span class="block h-full rounded-full" :class="day.anomaly ? 'bg-amber-400' : 'bg-teal-500'" :style="{ width: day.barWidth + '%' }"></span>
+                        </span>
+                        <span v-if="day.topSub" class="flex min-w-0 max-w-[52%] items-center gap-1 text-[11px] tabular-nums text-gray-400">
+                          <span class="h-2 w-2 shrink-0 rounded-full" :style="{ background: getSubColor(day.topSub.id) || '#94a3b8' }"></span>
+                          <span class="min-w-0 truncate">{{ day.topSub.name }}</span>
+                          <span class="shrink-0">占当天 {{ day.topSub.share }}%</span>
+                        </span>
+                      </span>
                     </button>
                     <div v-show="effectiveOpenSurgeDate === day.date" class="px-3.5 pb-3">
-                      <p v-if="day.topSub" class="flex items-center gap-1.5 text-[12px] tabular-nums text-gray-500 dark:text-gray-400">
-                        <span>当天贡献最大</span>
+                      <div v-if="day.topSub" class="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[12px] tabular-nums" :class="day.anomaly ? 'bg-amber-50/80 dark:bg-amber-500/10' : 'bg-teal-50/70 dark:bg-teal-500/10'">
+                        <span class="shrink-0 text-gray-400">贡献最大</span>
                         <span class="h-2 w-2 shrink-0 rounded-full" :style="{ background: getSubColor(day.topSub.id) || '#94a3b8' }"></span>
-                        <span class="min-w-0 truncate font-semibold text-gray-800 dark:text-gray-100">{{ day.topSub.name }}</span>
-                        <span class="shrink-0">{{ formatBytes(day.topSub.bytes) }}（占当天 {{ day.topSub.share }}%）</span>
-                      </p>
-                      <div class="mt-2 space-y-2">
+                        <span class="min-w-0 flex-1 truncate font-semibold text-gray-800 dark:text-gray-100">{{ day.topSub.name }}</span>
+                        <span class="shrink-0 whitespace-nowrap font-semibold text-gray-800 dark:text-gray-100">{{ formatBytes(day.topSub.bytes) }}</span>
+                        <span class="shrink-0 whitespace-nowrap text-gray-400">占当天 {{ day.topSub.share }}%</span>
+                      </div>
+                      <div class="mt-2 space-y-1.5">
                         <div v-for="peak in day.peakHours" :key="peak.hour">
-                          <div class="flex items-baseline gap-2">
-                            <span class="w-12 shrink-0 text-sm font-semibold tabular-nums text-gray-700 dark:text-gray-200">{{ peak.hour }} 时</span>
-                            <span class="ml-auto whitespace-nowrap text-sm font-semibold tabular-nums text-gray-800 dark:text-gray-100">{{ formatBytes(peak.bytes) }}</span>
+                          <div class="flex items-center gap-2">
+                            <span class="w-10 shrink-0 whitespace-nowrap text-[13px] font-semibold tabular-nums text-gray-700 dark:text-gray-200">{{ peak.hour }}时</span>
+                            <span class="h-1.5 min-w-0 flex-1 overflow-hidden rounded-full bg-gray-100 dark:bg-white/10">
+                              <span class="block h-full rounded-full" :class="day.anomaly ? 'bg-amber-400' : 'bg-teal-500'" :style="{ width: peak.barWidth + '%' }"></span>
+                            </span>
+                            <span class="w-[76px] shrink-0 whitespace-nowrap text-right text-[13px] font-semibold tabular-nums text-gray-800 dark:text-gray-100">{{ formatBytes(peak.bytes) }}</span>
                           </div>
-                          <p v-if="peak.topSub" class="ml-14 mt-0.5 flex items-center gap-1.5 text-[11px] tabular-nums text-gray-400">
+                          <p v-if="peak.topSub" class="ml-12 flex items-center gap-1.5 text-[11px] tabular-nums text-gray-400">
                             <span class="h-2 w-2 shrink-0 rounded-full" :style="{ background: getSubColor(peak.topSub.id) || '#94a3b8' }"></span>
-                            <span class="min-w-0 truncate">主要来自 {{ peak.topSub.name }}（占该小时 {{ peak.topSub.share }}%）</span>
+                            <span class="min-w-0 truncate">主要来自 {{ peak.topSub.name }}</span>
+                            <span class="shrink-0 whitespace-nowrap">占该小时 {{ peak.topSub.share }}% · 占当天 {{ peak.shareOfDay }}%</span>
                           </p>
                         </div>
                       </div>
