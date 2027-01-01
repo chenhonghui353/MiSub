@@ -9,7 +9,7 @@ import {
 import { computeForecastInterval } from '../../../lib/forecastInterval.js';
 import { buildForecastPoints } from '../../../lib/trendForecast.js';
 import { getSubColor } from '../../../lib/subColors.js';
-import { computeMonthForecast } from '../../../lib/trafficAnalysis.js';
+import { computeDailyQuantileBand, computeHolidayCompare, computeMonthForecast } from '../../../lib/trafficAnalysis.js';
 import { remainingTitle } from '../../../lib/pageTitle.js';
 import CardTitleIcon from '../../ui/CardTitleIcon.vue';
 
@@ -255,7 +255,8 @@ const trend = computed(() => {
   const avgDaily = last7.length ? last7.reduce((a, d) => a + d.bytes, 0) / last7.length : 0;
   // 预测延伸：未来 7 天虚线（近 7 天日均），数据不足 3 天不画
   const forecastRaw = buildForecastPoints(daily, avgDaily, 7);
-  const max = Math.max(...recent.map((d) => d.bytes), avgDaily, 1);
+  const quantile = computeDailyQuantileBand(props.history);
+  const max = Math.max(...recent.map((d) => d.bytes), avgDaily, quantile.sufficient ? quantile.p90 : 0, 1);
   const estDays = avgDaily > 0 && totalTraffic.value.remaining > 0
     ? Math.floor(totalTraffic.value.remaining / avgDaily)
     : null;
@@ -297,6 +298,10 @@ const trend = computed(() => {
     area: chartPoints.length > 1
       ? `${chartPoints[0].x.toFixed(1)},${baseY.toFixed(1)} ${chartPoints.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(' ')} ${chartPoints[chartPoints.length - 1].x.toFixed(1)},${baseY.toFixed(1)}`
       : '',
+    quantile,
+    band: quantile.sufficient
+      ? { yTop: y(quantile.p75), yBottom: y(quantile.p25), p90Y: y(quantile.p90) }
+      : null,
     grid: [max, max / 2].map((v) => ({ y: y(v), label: formatBytes(v) })),
     avgY: avgDaily > 0 ? y(avgDaily) : null,
     baseY,
@@ -745,6 +750,7 @@ const ratePerSub = computed(() => {
 
 // 本月用量预测：纯前端，本月已用 + 近 7 个完整日日均 × 本月剩余天数（零额度）
 const monthForecast = computed(() => computeMonthForecast(props.history));
+const holidayCompare = computed(() => computeHolidayCompare(props.history));
 const monthBarWidth = (row) => {
   const max = Math.max(...monthForecast.value.rows.map((r) => r.share), 1);
   return Math.max(3, Math.round((row.share / max) * 100));
@@ -1241,6 +1247,10 @@ watch(
               <stop offset="100%" style="stop-color: var(--color-teal-400)" stop-opacity="0.02" />
             </linearGradient>
           </defs>
+          <g v-if="trend.band" class="quantile-band">
+            <rect x="6" width="304" :y="trend.band.yTop" :height="Math.max(0, trend.band.yBottom - trend.band.yTop)" class="fill-teal-500/10 dark:fill-teal-400/10" />
+            <line x1="6" x2="310" :y1="trend.band.p90Y" :y2="trend.band.p90Y" stroke-dasharray="2 4" class="stroke-teal-600/40 dark:stroke-teal-300/40" stroke-width="1" />
+          </g>
           <path v-if="trend.areaPath" :d="trend.areaPath" fill="url(#trendAreaGrad)" />
           <g v-if="showSubLines">
             <path
@@ -1365,6 +1375,10 @@ watch(
           <span class="ml-auto text-[11px] text-gray-400">拖动折线切换日期</span>
         </div>
         <p v-if="trend.forecastPoints.length" class="mt-1.5 text-[11px] text-gray-400">虚线为未来 7 天预测用量（按近 7 天日均），点虚线上的点可看预计值</p>
+        <p v-if="trend.points.length && trend.quantile.sufficient" class="quantile-caption mt-1.5 text-[11px] leading-relaxed tabular-nums text-gray-400">
+          淡色带为正常区间 {{ formatBytes(trend.quantile.p25) }}–{{ formatBytes(trend.quantile.p75) }}/天（近 {{ trend.quantile.days }} 个完整日中间一半）· 点虚线为 90% 的日子不超过 {{ formatBytes(trend.quantile.p90) }}<template v-if="trend.quantile.todayBytes !== null"> · 今天目前累计 {{ formatBytes(trend.quantile.todayBytes) }}，{{ trend.quantile.todayStatus === 'high' ? '已高于正常区间上限' : trend.quantile.todayStatus === 'low' ? '还在正常区间下限以下（今天还没过完）' : '在正常区间内（今天还没过完）' }}</template>
+        </p>
+        <p v-else-if="trend.points.length" class="quantile-caption mt-1.5 text-[11px] text-gray-400">正常区间积累中（完整日 {{ trend.quantile.days }}/7 天，攒够后显示分位数带）</p>
         <p v-if="trend.points.length && trend.estDate" class="mt-2 text-xs tabular-nums text-gray-400">
           近 7 天日均 {{ formatBytes(trend.avgDaily) }} · 剩余 {{ formatBytes(totalTraffic.remaining) }} · 预计 {{ trend.estDate }} 耗尽（{{ formatEstDays(trend.estDays) }}后）<span v-if="trend.points.some((pt) => pt.anomaly)"> · 橙色点为异常偏高</span>
         </p>
@@ -1741,6 +1755,7 @@ watch(
               <button class="press-feedback shrink-0 rounded-full px-3 py-1 text-xs transition-colors" :class="forecastHeatTab === 'forecast' ? 'bg-white font-medium text-gray-800 shadow-sm dark:bg-gray-700 dark:text-white' : 'text-gray-500 dark:text-gray-400'" @click="forecastHeatTab = 'forecast'">流量耗尽预测</button>
               <button class="press-feedback shrink-0 rounded-full px-3 py-1 text-xs transition-colors" :class="forecastHeatTab === 'heatmap' ? 'bg-white font-medium text-gray-800 shadow-sm dark:bg-gray-700 dark:text-white' : 'text-gray-500 dark:text-gray-400'" @click="forecastHeatTab = 'heatmap'">流量日历</button>
               <button class="press-feedback shrink-0 rounded-full px-3 py-1 text-xs transition-colors" :class="forecastHeatTab === 'month' ? 'bg-white font-medium text-gray-800 shadow-sm dark:bg-gray-700 dark:text-white' : 'text-gray-500 dark:text-gray-400'" @click="forecastHeatTab = 'month'">本月预测</button>
+              <button class="press-feedback shrink-0 rounded-full px-3 py-1 text-xs transition-colors" :class="forecastHeatTab === 'holiday' ? 'bg-white font-medium text-gray-800 shadow-sm dark:bg-gray-700 dark:text-white' : 'text-gray-500 dark:text-gray-400'" @click="forecastHeatTab = 'holiday'">节假日对比</button>
             </div>
             <div v-show="forecastHeatTab === 'forecast'" class="tab-panel">
           <div v-if="forecasts.length" class="space-y-1">
@@ -1845,6 +1860,28 @@ watch(
                 </div>
               </template>
               <p v-else class="text-sm leading-relaxed text-gray-400">本月用量记录中，攒够快照后这里会显示本月已用与预计月底用量。</p>
+            </div>
+            <div v-show="forecastHeatTab === 'holiday'" class="tab-panel holiday-compare">
+              <div class="space-y-1">
+                <div v-for="row in holidayCompare.rows" :key="row.key" class="rounded-2xl px-3 py-2.5">
+                  <div class="flex items-baseline gap-2">
+                    <span class="min-w-0 flex-1 truncate text-sm font-semibold text-gray-700 dark:text-gray-200">{{ row.label }}</span>
+                    <span class="shrink-0 text-xs tabular-nums text-gray-400">{{ row.days }} 天</span>
+                    <span v-if="row.avgBytes !== null" class="shrink-0 text-sm font-bold tabular-nums text-gray-800 dark:text-gray-100">{{ formatBytes(row.avgBytes) }}/天</span>
+                    <span v-else class="shrink-0 text-sm text-gray-400">暂无数据</span>
+                  </div>
+                  <div class="mt-2 h-2 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
+                    <div class="chart-bar h-full rounded-full transition-all duration-500" :class="row.key === 'holiday' ? 'bg-amber-500' : row.key === 'weekend' ? 'bg-sky-500' : 'bg-teal-500'" :style="{ width: row.width + '%' }"></div>
+                  </div>
+                  <p class="mt-1.5 text-[12px] tabular-nums text-gray-400">
+                    <template v-if="!row.sufficient">样本不足（不足 2 天），不下结论</template>
+                    <template v-else-if="row.key === 'workday'">对比基准</template>
+                    <template v-else-if="row.ratio !== null">约为工作日的 {{ row.ratio.toFixed(2) }} 倍</template>
+                    <template v-else>工作日样本不足，暂不算倍数</template>
+                  </p>
+                </div>
+              </div>
+              <p class="mt-2 text-[11px] leading-relaxed text-gray-400">按完整日统计（不含今天），法定节假日含连休日期、调休上班日算工作日；节假日表覆盖 {{ holidayCompare.coverageYears.join('、') }} 年（国务院办公厅通知）</p>
             </div>
         </div>
       </div>
