@@ -270,6 +270,112 @@ export function computePerSubRates(intervals = [], lastRecordAt = null, todaySta
       || (b.last1hBytesPerHour || 0) - (a.last1hBytesPerHour || 0));
 }
 
+/**
+ * 突增溯源：近 windowDays 天每天的总用量、峰值小时 Top3 与当天贡献最大的订阅。
+ * 复用 aggregatePeriodUsage 已过滤的 validIntervals（逐订阅做差、新订阅只建基线、
+ * 重置排除、间隔超过 4 小时不猜测分配），区间按整点切分后按时长比例
+ * 分配到北京时间的日期与小时，逐订阅用量同比例分配。纯计算，不读不写 KV。
+ */
+export function computeSurgeDays(intervals = [], now = Date.now(), windowDays = 14) {
+  const today = beijingParts(now).date;
+  const startDate = addDaysToDateKey(today, -(windowDays - 1));
+  const byDate = new Map();
+
+  const dayOf = (dateKey) => {
+    if (!byDate.has(dateKey)) {
+      byDate.set(dateKey, {
+        date: dateKey,
+        totalBytes: 0,
+        recordedMs: 0,
+        hours: new Map(),
+        perSub: new Map(),
+      });
+    }
+    return byDate.get(dateKey);
+  };
+  const addSub = (map, id, name, bytes) => {
+    const row = map.get(id) || { id, name: name || '', bytes: 0 };
+    row.bytes += bytes;
+    if (name) row.name = name;
+    map.set(id, row);
+  };
+
+  for (const interval of intervals) {
+    const intervalMs = interval.end - interval.start;
+    if (!(intervalMs > 0)) continue;
+    let cursor = interval.start;
+    while (cursor < interval.end) {
+      const shifted = new Date(cursor + BEIJING_OFFSET_MS);
+      const dateKey = `${shifted.getUTCFullYear()}-${pad2(shifted.getUTCMonth() + 1)}-${pad2(shifted.getUTCDate())}`;
+      const hour = shifted.getUTCHours();
+      const boundaryTs = Date.UTC(
+        shifted.getUTCFullYear(),
+        shifted.getUTCMonth(),
+        shifted.getUTCDate(),
+        hour + 1,
+      ) - BEIJING_OFFSET_MS;
+      const segmentEnd = Math.min(interval.end, boundaryTs);
+      if (segmentEnd <= cursor) break;
+      const segmentMs = segmentEnd - cursor;
+
+      if (dateKey >= startDate && dateKey <= today) {
+        const fraction = segmentMs / intervalMs;
+        const day = dayOf(dateKey);
+        day.totalBytes += interval.bytes * fraction;
+        day.recordedMs += segmentMs;
+        if (!day.hours.has(hour)) day.hours.set(hour, { hour, bytes: 0, perSub: new Map() });
+        const slot = day.hours.get(hour);
+        slot.bytes += interval.bytes * fraction;
+        if (interval.perSub) {
+          for (const [id, info] of Object.entries(interval.perSub)) {
+            const segBytes = info.bytes * fraction;
+            addSub(day.perSub, id, info.name, segBytes);
+            addSub(slot.perSub, id, info.name, segBytes);
+          }
+        }
+      }
+      cursor = segmentEnd;
+    }
+  }
+
+  const topSubOf = (map, totalBytes) => {
+    if (!(totalBytes > 0) || !map.size) return null;
+    const top = [...map.values()].sort((a, b) => b.bytes - a.bytes)[0];
+    if (!(top.bytes > 0)) return null;
+    return {
+      id: top.id,
+      name: top.name || '未命名订阅',
+      bytes: Math.round(top.bytes),
+      share: Math.round((top.bytes / totalBytes) * 1000) / 10,
+    };
+  };
+
+  return [...byDate.values()]
+    .filter((day) => day.recordedMs > 0)
+    .sort((a, b) => b.date.localeCompare(a.date))
+    .map((day) => {
+      const expectedMs = day.date === today
+        ? Math.max(1, now - beijingDateStartTimestamp(today))
+        : DAY_MS;
+      return {
+        date: day.date,
+        totalBytes: Math.round(day.totalBytes),
+        recordedMinutes: Math.round(day.recordedMs / 60000),
+        coveragePercent: Math.min(100, Math.round((day.recordedMs / expectedMs) * 1000) / 10),
+        topSub: topSubOf(day.perSub, day.totalBytes),
+        peakHours: [...day.hours.values()]
+          .filter((slot) => slot.bytes > 0)
+          .sort((a, b) => b.bytes - a.bytes || a.hour - b.hour)
+          .slice(0, 3)
+          .map((slot) => ({
+            hour: slot.hour,
+            bytes: Math.round(slot.bytes),
+            topSub: topSubOf(slot.perSub, slot.bytes),
+          })),
+      };
+    });
+}
+
 export function aggregatePeriodUsage(entries = [], now = Date.now()) {
   const normalized = (Array.isArray(entries) ? entries : [])
     .filter((entry) => Number.isFinite(Number(entry?.ts)) && Number.isFinite(Number(entry?.totalUsed)))
@@ -407,6 +513,8 @@ export function aggregatePeriodUsage(entries = [], now = Date.now()) {
         peakBytes: peak ? Math.round(peak.bytes) : 0,
       };
     })(),
+    // 突增溯源：搭同一次 hourly 读取顺手算，零额外 KV 读写与上游拉取
+    surgeDays: computeSurgeDays(validIntervals, now),
     rates: {
       ...computeUsageRates(
         validIntervals,
