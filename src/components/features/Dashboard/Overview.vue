@@ -692,6 +692,7 @@ const typicalChart = computed(() => {
       ? `${recorded[0].x.toFixed(1)},${baseY.toFixed(1)} ${recorded.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(' ')} ${recorded[recorded.length - 1].x.toFixed(1)},${baseY.toFixed(1)}`
       : '',
     baseY,
+    grid: [max, max / 2].map((v) => ({ y: y(v), label: formatBytes(v) })),
     peakHour: data.peakHour,
     latestHour: recorded.length ? recorded[recorded.length - 1].hour : null,
     peakBytes: data.peakBytes,
@@ -1214,10 +1215,10 @@ watch(
           @pointermove="onTrendScrub"
         >
           <g v-for="g in trend.grid" :key="g.label">
-            <line x1="6" x2="310" :y1="g.y" :y2="g.y" stroke-dasharray="3 3" class="stroke-gray-200 dark:stroke-white/10" stroke-width="1" />
-            <text x="6" :y="g.y - 3" font-size="9" class="fill-gray-400">{{ g.label }}</text>
+            <line x1="6" x2="310" :y1="g.y" :y2="g.y" stroke-dasharray="3 3" class="chart-grid-line" />
+            <text x="6" :y="g.y - 3" class="chart-axis-label">{{ g.label }}</text>
           </g>
-          <line x1="6" x2="310" :y1="trend.baseY" :y2="trend.baseY" class="stroke-gray-200 dark:stroke-white/10" stroke-width="1" />
+          <line x1="6" x2="310" :y1="trend.baseY" :y2="trend.baseY" class="chart-baseline" />
           <defs>
             <linearGradient id="trendAreaGrad" x1="0" y1="0" x2="0" y2="1">
               <stop offset="0%" style="stop-color: var(--color-teal-400)" stop-opacity="0.28" />
@@ -1240,8 +1241,8 @@ watch(
             />
           </g>
           <g v-if="trend.avgY !== null">
-            <line x1="6" x2="310" :y1="trend.avgY" :y2="trend.avgY" stroke-dasharray="5 4" class="stroke-gray-400/70" stroke-width="1" />
-            <text x="310" :y="trend.avgY - 3" font-size="9" text-anchor="end" class="fill-gray-400">日均 {{ formatBytes(trend.avgDaily) }}</text>
+            <line x1="6" x2="310" :y1="trend.avgY" :y2="trend.avgY" stroke-dasharray="5 4" class="chart-avg-line" />
+            <text x="310" :y="trend.avgY - 3" text-anchor="end" class="chart-axis-label">日均 {{ formatBytes(trend.avgDaily) }}</text>
           </g>
           <line
             v-if="activeTrendPoint"
@@ -1320,9 +1321,8 @@ watch(
             :key="i"
             :x="xl.x"
             y="156"
-            font-size="9"
-            text-anchor="middle"
-            class="fill-gray-400"
+            :text-anchor="trend.xLabels.length > 1 && i === 0 ? 'start' : trend.xLabels.length > 1 && i === trend.xLabels.length - 1 ? 'end' : 'middle'"
+            class="chart-axis-label"
           >{{ xl.label }}</text>
         </svg>
         <div v-if="showSubLines && trendSubLines.length" class="mt-1 flex flex-wrap gap-1.5">
@@ -1443,7 +1443,11 @@ watch(
                   @pointerdown="onTypicalScrub"
                   @pointermove="onTypicalScrub"
                 >
-                  <line x1="6" x2="310" :y1="typicalChart.baseY" :y2="typicalChart.baseY" class="stroke-gray-200 dark:stroke-white/10" stroke-width="1" />
+                  <g v-for="g in typicalChart.grid" :key="g.label">
+                    <line x1="6" x2="310" :y1="g.y" :y2="g.y" stroke-dasharray="3 3" class="chart-grid-line" />
+                    <text x="6" :y="g.y - 3" class="chart-axis-label">{{ g.label }}</text>
+                  </g>
+                  <line x1="6" x2="310" :y1="typicalChart.baseY" :y2="typicalChart.baseY" class="chart-baseline" />
                   <defs>
                     <linearGradient id="typicalAreaGrad" x1="0" y1="0" x2="0" y2="1">
                       <stop offset="0%" style="stop-color: var(--color-teal-400)" stop-opacity="0.28" />
@@ -1465,9 +1469,9 @@ watch(
                   />
                   <text
                     v-for="(xl, i) in typicalChart.xLabels" :key="i"
-                    :x="xl.x" y="136" font-size="9"
+                    :x="xl.x" y="136"
                     :text-anchor="i === 0 ? 'start' : i === typicalChart.xLabels.length - 1 ? 'end' : 'middle'"
-                    class="fill-gray-400"
+                    class="chart-axis-label"
                   >{{ xl.label }}</text>
                 </svg>
                 <p v-if="activeTypicalPoint" class="mt-1 rounded-2xl bg-teal-50/80 px-3.5 py-2.5 text-sm tabular-nums text-gray-700 dark:bg-teal-500/10 dark:text-gray-200">

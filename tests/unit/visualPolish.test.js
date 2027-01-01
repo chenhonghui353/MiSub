@@ -64,6 +64,44 @@ describe('visual polish 1/2/3/5', () => {
     wrapper.unmount();
   });
 
+  it('charts share unified axis/grid classes; today curve gains gridlines', () => {
+    const hours = Array.from({ length: 24 }, (_, hour) => ({
+      hour,
+      bytes: hour === 20 ? 2 * GB : hour < 12 ? 0.1 * GB : 0,
+      recordedMinutes: 60,
+      hasData: hour < 12 || hour === 20,
+    }));
+    const bucket = (key, label) => ({ key, label, range: '', bytes: GB, share: 25, hasData: true, recordedHours: 6, dailyAverageBytes: GB });
+    const wrapper = mount(Overview, {
+      props: {
+        subscriptions: [sub],
+        history,
+        periodUsage: {
+          entryCount: 40,
+          firstRecordAt: Date.now() - 48 * 3600 * 1000,
+          lastRecordAt: Date.now(),
+          ranges: [{
+            key: 'today', label: '今日', total: 4 * GB, recordedHours: 24, coveragePercent: 100,
+            peakBucketKey: 'night',
+            buckets: [bucket('night', '凌晨'), bucket('morning', '上午'), bucket('afternoon', '下午'), bucket('evening', '晚上')],
+          }],
+          todayCurve: { date: '2026-12-30', totalBytes: 3 * GB, recordedMinutes: 780, peakHour: 20, peakBytes: 2 * GB, hours },
+          rates: { last1h: null, last3h: null, lastRecordAt: Date.now() },
+        },
+      },
+    });
+    // 每日用量图 2 条网格 + 今日曲线 2 条网格，基线各 1 条，轴标签统一类名
+    expect(wrapper.findAll('.chart-grid-line')).toHaveLength(4);
+    expect(wrapper.findAll('.chart-baseline')).toHaveLength(2);
+    expect(wrapper.findAll('.chart-axis-label').length).toBeGreaterThanOrEqual(10);
+    expect(wrapper.findAll('.chart-avg-line')).toHaveLength(1);
+    // 两端日期标签向内对齐，窄屏不截断
+    const anchors = wrapper.findAll('.chart-axis-label').map((el) => el.attributes('text-anchor'));
+    expect(anchors).toContain('start');
+    expect(anchors).toContain('end');
+    wrapper.unmount();
+  });
+
   it('skeleton matches total card + list shape with shimmer blocks', () => {
     const wrapper = mount(DashboardSkeleton);
     expect(wrapper.find('[aria-busy="true"]').exists()).toBe(true);
