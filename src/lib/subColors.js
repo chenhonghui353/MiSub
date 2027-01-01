@@ -57,3 +57,15 @@ export const resetSubColor = (sub) => {
   subColorState.value = next;
   persist();
 };
+
+// 卡片头像首字：取名字里第一个字母/数字/汉字，英文大写；全是符号时用「订」
+export const subAvatarInitial = (name) => {
+  const match = String(name || '').match(/[A-Za-z0-9\u4e00-\u9fff]/);
+  return match ? match[0].toUpperCase() : '订';
+};
+
+// 头像渐变：设了专属色就用专属色（与排行/分线同色），没设用主题色渐变
+// （--color-teal-* 随五套主题色切换），不另起一套颜色。
+export const subAvatarGradient = (customColor) => (customColor
+  ? `linear-gradient(135deg, color-mix(in srgb, ${customColor} 72%, white), ${customColor})`
+  : 'linear-gradient(135deg, var(--color-teal-400), var(--color-teal-600))');

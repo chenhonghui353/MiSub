@@ -1130,3 +1130,101 @@ html {
   --color-violet-950: #4a044e;
   --glow-1: rgba(167,139,250,0.12); --glow-2: rgba(232,121,249,0.08); --page-bg-1: #f8f6fd; --page-bg-2: #f2effa;
 }
+
+/* ===== 界面美化（2027-01-01）：头像/波浪/图表统一/骨架微动效 =====
+   全部跟随 --color-teal-* 主题变量，五套主题色下成立；低饱和、不抢数字。 */
+
+/* 图表横条统一光泽：上亮下暗的轻微渐变 + 内阴影，叠在原有底色之上 */
+.chart-bar {
+  background-image: linear-gradient(180deg, rgb(255 255 255 / 0.30), rgb(255 255 255 / 0) 55%);
+  box-shadow: inset 0 -1px 2px rgb(0 0 0 / 0.08);
+}
+
+/* 热力图色阶：主题色由浅到深（与图例共用同一套类） */
+.heat-0 { background: color-mix(in srgb, var(--color-teal-500) 10%, transparent); }
+.heat-1 { background: color-mix(in srgb, var(--color-teal-500) 26%, transparent); }
+.heat-2 { background: color-mix(in srgb, var(--color-teal-500) 44%, transparent); }
+.heat-3 { background: color-mix(in srgb, var(--color-teal-500) 64%, transparent); }
+.heat-4 { background: color-mix(in srgb, var(--color-teal-600) 88%, transparent); }
+.dark .heat-0 { background: color-mix(in srgb, var(--color-teal-400) 14%, transparent); }
+.dark .heat-1 { background: color-mix(in srgb, var(--color-teal-400) 30%, transparent); }
+.dark .heat-2 { background: color-mix(in srgb, var(--color-teal-400) 48%, transparent); }
+.dark .heat-3 { background: color-mix(in srgb, var(--color-teal-400) 66%, transparent); }
+.dark .heat-4 { background: color-mix(in srgb, var(--color-teal-500) 90%, transparent); }
+
+/* 总流量卡波浪背景：填充高度随用量百分比，颜色很淡不抢数字 */
+.total-wave {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  pointer-events: none;
+  transition: height 0.8s ease;
+  background: linear-gradient(180deg,
+    color-mix(in srgb, var(--color-teal-400) 9%, transparent),
+    color-mix(in srgb, var(--color-teal-500) 15%, transparent));
+}
+.dark .total-wave { opacity: 0.55; }
+.total-wave-svg {
+  position: absolute;
+  top: -13px;
+  left: 0;
+  width: 200%;
+  height: 14px;
+  fill: color-mix(in srgb, var(--color-teal-400) 13%, transparent);
+  animation: total-wave-drift 11s linear infinite;
+}
+.total-wave-svg.wave-back {
+  top: -9px;
+  opacity: 0.55;
+  animation-duration: 17s;
+  animation-direction: reverse;
+}
+@keyframes total-wave-drift {
+  from { transform: translateX(0); }
+  to { transform: translateX(-50%); }
+}
+
+/* 骨架屏微光扫过（形状贴近真实卡片，不全屏闪烁） */
+.skeleton-block {
+  position: relative;
+  overflow: hidden;
+  background: rgb(148 163 184 / 0.16);
+}
+.dark .skeleton-block { background: rgb(148 163 184 / 0.14); }
+.skeleton-block::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / 0.45) 50%, transparent 70%);
+  transform: translateX(-100%);
+  animation: skeleton-shimmer 1.6s ease-in-out infinite;
+}
+.dark .skeleton-block::after {
+  background: linear-gradient(100deg, transparent 30%, rgb(255 255 255 / 0.08) 50%, transparent 70%);
+}
+@keyframes skeleton-shimmer {
+  to { transform: translateX(100%); }
+}
+
+/* 点击按压反馈（页签/图标按钮等小控件） */
+.press-feedback {
+  transition: transform 0.12s ease, color 0.15s ease, background-color 0.15s ease;
+}
+.press-feedback:active { transform: scale(0.95); }
+
+/* 页签内容切换过渡：v-show 重新显示时重播 */
+.tab-panel { animation: tab-panel-in 0.25s ease both; }
+@keyframes tab-panel-in {
+  from { opacity: 0; transform: translateX(5px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .total-wave { transition: none; }
+  .total-wave-svg { animation: none; }
+  .skeleton-block::after { animation: none; }
+  .press-feedback { transition: none; }
+  .press-feedback:active { transform: none; }
+  .tab-panel { animation: none; }
+}

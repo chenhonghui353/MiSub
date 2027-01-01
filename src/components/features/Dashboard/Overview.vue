@@ -26,6 +26,25 @@ const props = defineProps({
 
 const REASONABLE_LIMIT = 10 * 1024 ** 5; // 10 PB，超过视为无限流量不计入
 
+// 平滑折线路径（Catmull-Rom 转三次贝塞尔，只改呈现，数据点不变）
+const smoothPath = (pts) => {
+  if (!pts.length) return '';
+  if (pts.length < 3) return `M${pts.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(' L')}`;
+  let d = `M${pts[0].x.toFixed(1)},${pts[0].y.toFixed(1)}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[Math.max(0, i - 1)];
+    const p1 = pts[i];
+    const p2 = pts[i + 1];
+    const p3 = pts[Math.min(pts.length - 1, i + 2)];
+    const c1x = p1.x + (p2.x - p0.x) / 6;
+    const c1y = p1.y + (p2.y - p0.y) / 6;
+    const c2x = p2.x - (p3.x - p1.x) / 6;
+    const c2y = p2.y - (p3.y - p1.y) / 6;
+    d += ` C${c1x.toFixed(1)},${c1y.toFixed(1)} ${c2x.toFixed(1)},${c2y.toFixed(1)} ${p2.x.toFixed(1)},${p2.y.toFixed(1)}`;
+  }
+  return d;
+};
+
 const formatBytes = (bytes) => {
   if (!bytes || bytes <= 0) return '0 B';
   const units = ['B', 'KB', 'MB', 'GB', 'TB', 'PB'];
@@ -110,6 +129,9 @@ watch(
   { immediate: true },
 );
 onUnmounted(() => { document.title = 'MISUB'; });
+
+// 总流量卡波浪填充高度：随已用百分比，至少留一点可见波浪
+const waveHeight = computed(() => Math.max(8, Math.min(90, totalTraffic.value.percent)));
 
 const totalNodes = computed(
   () =>
@@ -264,6 +286,13 @@ const trend = computed(() => {
           .map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(' ')
       : '',
     polyline: chartPoints.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(' '),
+    linePath: smoothPath(chartPoints),
+    forecastPath: chartPoints.length && forecastPoints.length
+      ? smoothPath([chartPoints[chartPoints.length - 1], ...forecastPoints])
+      : '',
+    areaPath: chartPoints.length > 1
+      ? `${smoothPath(chartPoints)} L${chartPoints[chartPoints.length - 1].x.toFixed(1)},${baseY.toFixed(1)} L${chartPoints[0].x.toFixed(1)},${baseY.toFixed(1)} Z`
+      : '',
     area: chartPoints.length > 1
       ? `${chartPoints[0].x.toFixed(1)},${baseY.toFixed(1)} ${chartPoints.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(' ')} ${chartPoints[chartPoints.length - 1].x.toFixed(1)},${baseY.toFixed(1)}`
       : '',
@@ -353,6 +382,10 @@ const trendSubLines = computed(() => {
       id: sub.id,
       name: sub.name,
       color: getSubColor(sub.id, SUB_LINE_COLORS[idx]),
+      path: smoothPath(trend.value.points.map((pt) => ({
+        x: pt.x,
+        y: 20 + (1 - (byDate.get(pt.date)?.[sub.id]?.bytes || 0) / trend.value.scaleMax) * 120,
+      }))),
       polyline: trend.value.points
         .map((pt) => `${pt.x.toFixed(1)},${y(byDate.get(pt.date)?.[sub.id]?.bytes || 0).toFixed(1)}`)
         .join(' '),
@@ -650,6 +683,10 @@ const typicalChart = computed(() => {
   const baseY = y(0);
   return {
     points,
+    linePath: smoothPath(recorded),
+    areaPath: recorded.length > 1
+      ? `${smoothPath(recorded)} L${recorded[recorded.length - 1].x.toFixed(1)},${baseY.toFixed(1)} L${recorded[0].x.toFixed(1)},${baseY.toFixed(1)} Z`
+      : '',
     polyline: recorded.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(' '),
     area: recorded.length
       ? `${recorded[0].x.toFixed(1)},${baseY.toFixed(1)} ${recorded.map((pt) => `${pt.x.toFixed(1)},${pt.y.toFixed(1)}`).join(' ')} ${recorded[recorded.length - 1].x.toFixed(1)},${baseY.toFixed(1)}`
@@ -939,8 +976,8 @@ watch(
       <p class="text-sm text-gray-500 dark:text-gray-400">排行与环比 · 预测与日历 · 速率表</p>
       <div class="flex shrink-0 items-center gap-2">
         <div class="flex rounded-full bg-gray-100 p-0.5 text-xs font-medium dark:bg-white/10">
-          <button class="rounded-full px-2.5 py-1 transition-colors" :class="isDashboard ? 'bg-white text-teal-700 shadow-sm dark:bg-gray-800 dark:text-teal-300' : 'text-gray-500 dark:text-gray-400'" @click="setOverviewMode('dashboard')">仪表盘</button>
-          <button class="rounded-full px-2.5 py-1 transition-colors" :class="!isDashboard ? 'bg-white text-teal-700 shadow-sm dark:bg-gray-800 dark:text-teal-300' : 'text-gray-500 dark:text-gray-400'" @click="setOverviewMode('simple')">简洁</button>
+          <button class="press-feedback rounded-full px-2.5 py-1 transition-colors" :class="isDashboard ? 'bg-white text-teal-700 shadow-sm dark:bg-gray-800 dark:text-teal-300' : 'text-gray-500 dark:text-gray-400'" @click="setOverviewMode('dashboard')">仪表盘</button>
+          <button class="press-feedback rounded-full px-2.5 py-1 transition-colors" :class="!isDashboard ? 'bg-white text-teal-700 shadow-sm dark:bg-gray-800 dark:text-teal-300' : 'text-gray-500 dark:text-gray-400'" @click="setOverviewMode('simple')">简洁</button>
         </div>
         <button aria-label="自定义布局" class="rounded-full bg-gray-100 px-2.5 py-1.5 text-xs font-medium text-gray-600 transition-colors hover:bg-gray-200 dark:bg-white/10 dark:text-gray-300 dark:hover:bg-white/15" @click="showLayoutPanel = !showLayoutPanel">自定义布局</button>
       </div>
@@ -949,6 +986,11 @@ watch(
     <!-- 总流量：状态行、模式切换与关键数字都收进这一张卡，首屏不再叠三层 -->
     <div v-if="page === 'home'" class="relative overflow-hidden rounded-3xl bg-white/90 shadow-sm dark:bg-gray-900/70 ring-1 ring-black/5 dark:ring-white/5 px-4 py-4 sm:px-6 sm:py-5">
       <div class="absolute inset-x-0 top-0 h-[3px] bg-teal-500/70"></div>
+      <div v-if="totalTraffic.hasData" class="total-wave" aria-hidden="true" :style="{ height: waveHeight + '%' }">
+        <svg class="total-wave-svg wave-back" viewBox="0 0 600 24" preserveAspectRatio="none"><path d="M0 12 Q75 2 150 12 T300 12 T450 12 T600 12 V24 H0 Z" /></svg>
+        <svg class="total-wave-svg" viewBox="0 0 600 24" preserveAspectRatio="none"><path d="M0 12 Q75 2 150 12 T300 12 T450 12 T600 12 V24 H0 Z" /></svg>
+      </div>
+      <div class="relative">
 
       <!-- 状态一句话 + 更新时间 -->
       <div class="flex items-center justify-between gap-3">
@@ -1012,7 +1054,7 @@ watch(
         </div>
         <div class="mt-3.5 h-2.5 overflow-hidden rounded-full bg-emerald-100 dark:bg-emerald-500/15">
           <div
-            class="h-full rounded-full transition-all duration-500"
+            class="chart-bar h-full rounded-full transition-all duration-500"
             :class="barColor(totalTraffic.percent)"
             :style="{ width: Math.max(totalTraffic.percent, 1) + '%' }"
           ></div>
@@ -1037,6 +1079,7 @@ watch(
           >{{ stat.value }}</p>
           <p class="mt-0.5 truncate text-[11px] text-gray-500 dark:text-gray-400 sm:text-xs" :title="stat.sub">{{ stat.sub }}</p>
         </div>
+      </div>
       </div>
     </div>
 
@@ -1127,7 +1170,7 @@ watch(
             </div>
             <div class="mt-1.5 h-2 overflow-hidden rounded-full bg-emerald-100 dark:bg-emerald-500/15">
               <div
-                class="h-full rounded-full transition-all duration-500"
+                class="chart-bar h-full rounded-full transition-all duration-500"
                 :class="getSubColor(sub) ? '' : barColor(traffic.percent)"
                 :style="{ width: Math.max(traffic.percent, 1) + '%', backgroundColor: getSubColor(sub) || undefined }"
               ></div>
@@ -1146,7 +1189,7 @@ watch(
         <div v-show="isDashboard || openSections.trend" class="px-4 pb-4 sm:px-5">
         <div v-if="trend.points.length" class="mt-3 flex items-center justify-between gap-3">
           <button
-            class="rounded-full px-3 py-1 text-xs font-medium transition-colors"
+            class="press-feedback rounded-full px-3 py-1 text-xs font-medium transition-colors"
             :class="showSubLines ? 'bg-teal-600 text-white' : 'bg-gray-100 text-gray-500 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-400'"
             @click="toggleSubLines"
           >各机场分线</button>
@@ -1175,12 +1218,18 @@ watch(
             <text x="6" :y="g.y - 3" font-size="9" class="fill-gray-400">{{ g.label }}</text>
           </g>
           <line x1="6" x2="310" :y1="trend.baseY" :y2="trend.baseY" class="stroke-gray-200 dark:stroke-white/10" stroke-width="1" />
-          <polygon v-if="trend.area" :points="trend.area" class="fill-emerald-400/15 dark:fill-emerald-500/10" />
+          <defs>
+            <linearGradient id="trendAreaGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0%" style="stop-color: var(--color-teal-400)" stop-opacity="0.28" />
+              <stop offset="100%" style="stop-color: var(--color-teal-400)" stop-opacity="0.02" />
+            </linearGradient>
+          </defs>
+          <path v-if="trend.areaPath" :d="trend.areaPath" fill="url(#trendAreaGrad)" />
           <g v-if="showSubLines">
-            <polyline
+            <path
               v-for="line in trendSubLines"
               :key="line.id"
-              :points="line.polyline"
+              :d="line.path"
               fill="none"
               :stroke="line.color"
               :stroke-width="highlightedLine === line.id ? 2.5 : 1.5"
@@ -1202,18 +1251,18 @@ watch(
             class="stroke-teal-500/50"
             stroke-width="1"
           />
-          <polyline
+          <path
             v-if="trend.points.length > 1"
-            :points="trend.polyline"
+            :d="trend.linePath"
             fill="none"
             class="stroke-teal-600 dark:stroke-teal-400"
             stroke-width="3"
             stroke-linejoin="round"
             stroke-linecap="round"
           />
-          <polyline
+          <path
             v-if="trend.forecastPoints.length"
-            :points="trend.forecastPolyline"
+            :d="trend.forecastPath"
             fill="none"
             stroke-dasharray="5 4"
             class="stroke-teal-600/60 dark:stroke-teal-400/60"
@@ -1317,10 +1366,10 @@ watch(
         <div v-show="isDashboard || openSections.periods" class="min-w-0 px-4 pb-5 sm:px-6">
           <template v-if="activePeriod">
             <div class="mb-3 inline-flex rounded-full bg-gray-100 p-0.5 dark:bg-gray-800">
-              <button class="rounded-full px-3.5 py-1 text-xs transition-colors" :class="periodTab === 'buckets' ? 'bg-white font-medium text-gray-800 shadow-sm dark:bg-gray-700 dark:text-white' : 'text-gray-500 dark:text-gray-400'" @click="periodTab = 'buckets'">四时段</button>
-              <button class="rounded-full px-3.5 py-1 text-xs transition-colors" :class="periodTab === 'curve' ? 'bg-white font-medium text-gray-800 shadow-sm dark:bg-gray-700 dark:text-white' : 'text-gray-500 dark:text-gray-400'" @click="periodTab = 'curve'">今日曲线</button>
+              <button class="press-feedback rounded-full px-3.5 py-1 text-xs transition-colors" :class="periodTab === 'buckets' ? 'bg-white font-medium text-gray-800 shadow-sm dark:bg-gray-700 dark:text-white' : 'text-gray-500 dark:text-gray-400'" @click="periodTab = 'buckets'">四时段</button>
+              <button class="press-feedback rounded-full px-3.5 py-1 text-xs transition-colors" :class="periodTab === 'curve' ? 'bg-white font-medium text-gray-800 shadow-sm dark:bg-gray-700 dark:text-white' : 'text-gray-500 dark:text-gray-400'" @click="periodTab = 'curve'">今日曲线</button>
             </div>
-            <div v-show="periodTab === 'buckets'">
+            <div v-show="periodTab === 'buckets'" class="tab-panel">
             <div class="flex w-full max-w-full rounded-full bg-gray-100 p-0.5 dark:bg-gray-800 sm:inline-flex sm:w-auto">
               <button
                 v-for="range in periodUsage.ranges"
@@ -1359,7 +1408,7 @@ watch(
                 </div>
                 <div class="mt-1.5 h-2 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
                   <div
-                    class="h-full rounded-full transition-all duration-500"
+                    class="chart-bar h-full rounded-full transition-all duration-500"
                     :style="{
                       width: bucket.hasData ? Math.max(2, (bucket.bytes / periodMaxBytes) * 100) + '%' : '0%',
                       backgroundColor: periodBucketColors[bucket.key],
@@ -1378,7 +1427,7 @@ watch(
 
             </div>
             <!-- 今日用量曲线：本日逐小时实际用量 -->
-            <div v-show="periodTab === 'curve'" class="min-w-0">
+            <div v-show="periodTab === 'curve'" class="tab-panel min-w-0">
               <div class="flex min-w-0 flex-wrap items-center gap-x-3 gap-y-1">
                 <span class="text-sm font-semibold text-gray-700 dark:text-gray-200">今日用量曲线</span>
                 <span class="text-[11px] text-gray-500 dark:text-gray-400">本日逐小时实际用量</span>
@@ -1395,8 +1444,14 @@ watch(
                   @pointermove="onTypicalScrub"
                 >
                   <line x1="6" x2="310" :y1="typicalChart.baseY" :y2="typicalChart.baseY" class="stroke-gray-200 dark:stroke-white/10" stroke-width="1" />
-                  <polygon :points="typicalChart.area" class="fill-teal-400/15 dark:fill-teal-500/10" />
-                  <polyline :points="typicalChart.polyline" fill="none" class="stroke-teal-600 dark:stroke-teal-400" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" />
+                  <defs>
+                    <linearGradient id="typicalAreaGrad" x1="0" y1="0" x2="0" y2="1">
+                      <stop offset="0%" style="stop-color: var(--color-teal-400)" stop-opacity="0.28" />
+                      <stop offset="100%" style="stop-color: var(--color-teal-400)" stop-opacity="0.02" />
+                    </linearGradient>
+                  </defs>
+                  <path v-if="typicalChart.areaPath" :d="typicalChart.areaPath" fill="url(#typicalAreaGrad)" />
+                  <path :d="typicalChart.linePath" fill="none" class="stroke-teal-600 dark:stroke-teal-400" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round" />
                   <line
                     v-if="activeTypicalPoint"
                     :x1="activeTypicalPoint.x" :x2="activeTypicalPoint.x"
@@ -1504,16 +1559,16 @@ watch(
         </button>
         <div v-show="isDashboard || openSections.ranking" class="px-4 pb-4 sm:px-5">
             <div class="mb-3 inline-flex max-w-full overflow-x-auto rounded-full bg-gray-100 p-0.5 dark:bg-gray-800">
-              <button class="shrink-0 rounded-full px-3 py-1 text-xs transition-colors" :class="rankCompareTab === 'ranking' ? 'bg-white font-medium text-gray-800 shadow-sm dark:bg-gray-700 dark:text-white' : 'text-gray-500 dark:text-gray-400'" @click="rankCompareTab = 'ranking'">订阅流量排行</button>
-              <button class="shrink-0 rounded-full px-3 py-1 text-xs transition-colors" :class="rankCompareTab === 'compare' ? 'bg-white font-medium text-gray-800 shadow-sm dark:bg-gray-700 dark:text-white' : 'text-gray-500 dark:text-gray-400'" @click="rankCompareTab = 'compare'">用量环比</button>
+              <button class="press-feedback shrink-0 rounded-full px-3 py-1 text-xs transition-colors" :class="rankCompareTab === 'ranking' ? 'bg-white font-medium text-gray-800 shadow-sm dark:bg-gray-700 dark:text-white' : 'text-gray-500 dark:text-gray-400'" @click="rankCompareTab = 'ranking'">订阅流量排行</button>
+              <button class="press-feedback shrink-0 rounded-full px-3 py-1 text-xs transition-colors" :class="rankCompareTab === 'compare' ? 'bg-white font-medium text-gray-800 shadow-sm dark:bg-gray-700 dark:text-white' : 'text-gray-500 dark:text-gray-400'" @click="rankCompareTab = 'compare'">用量环比</button>
             </div>
-            <div v-show="rankCompareTab === 'ranking'">
+            <div v-show="rankCompareTab === 'ranking'" class="tab-panel">
           <template v-if="activeRanking">
             <div class="mb-3 inline-flex rounded-full bg-gray-100 p-0.5 dark:bg-gray-800">
               <button
                 v-for="mode in [{ key: 'day', label: '日榜' }, { key: 'week', label: '周榜' }, { key: 'month', label: '月榜' }]"
                 :key="mode.key"
-                class="rounded-full px-3.5 py-1 text-xs transition-colors"
+                class="press-feedback rounded-full px-3.5 py-1 text-xs transition-colors"
                 :class="rankMode === mode.key ? 'bg-white font-medium text-gray-800 shadow-sm dark:bg-gray-700 dark:text-white' : 'text-gray-500 dark:text-gray-400'"
                 @click="rankMode = mode.key"
               >{{ mode.label }}</button>
@@ -1522,7 +1577,7 @@ watch(
               <button
                 v-for="day in dailyRankings.slice(0, 7)"
                 :key="day.date"
-                class="shrink-0 rounded-full px-3 py-1 text-xs tabular-nums transition-colors"
+                class="press-feedback shrink-0 rounded-full px-3 py-1 text-xs tabular-nums transition-colors"
                 :class="day.date === activeRanking.date ? 'bg-teal-600 text-white' : 'bg-gray-100 text-gray-500 hover:bg-gray-200 dark:bg-gray-800 dark:text-gray-400'"
                 @click="selectedRankDate = day.date"
               >{{ day.label }}</button>
@@ -1550,14 +1605,14 @@ watch(
                   <span class="w-10 shrink-0 text-right text-xs tabular-nums text-gray-400">{{ row.share }}%</span>
                 </div>
                 <div class="ml-[30px] mt-2 h-2 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
-                  <div class="h-full rounded-full transition-all duration-500" :class="getSubColor(row.id) ? '' : row.rank === 1 ? 'bg-teal-500' : 'bg-emerald-400/70'" :style="{ width: row.width + '%', backgroundColor: getSubColor(row.id) || undefined }"></div>
+                  <div class="chart-bar h-full rounded-full transition-all duration-500" :class="getSubColor(row.id) ? '' : row.rank === 1 ? 'bg-teal-500' : 'bg-emerald-400/70'" :style="{ width: row.width + '%', backgroundColor: getSubColor(row.id) || undefined }"></div>
                 </div>
               </div>
             </div>
           </template>
           <p v-else class="text-sm leading-relaxed text-gray-400">排行数据记录中，攒够两天快照后这里会按天显示各订阅用了多少流量。</p>
             </div>
-            <div v-show="rankCompareTab === 'compare'">
+            <div v-show="rankCompareTab === 'compare'" class="tab-panel">
           <div v-if="comparisons.length" class="space-y-4 pt-1">
             <div v-for="row in comparisons" :key="row.key">
               <div class="flex items-baseline gap-3">
@@ -1574,7 +1629,7 @@ watch(
                   <span class="w-14 shrink-0 text-[11px] text-gray-400">{{ row.curLabel }}</span>
                   <div class="h-2 flex-1 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
                     <div
-                      class="h-full rounded-full transition-all duration-500"
+                      class="chart-bar h-full rounded-full transition-all duration-500"
                       :class="row.pct !== null && row.pct > 0 ? 'bg-amber-500' : 'bg-emerald-500'"
                       :style="{ width: Math.max(2, (row.cur / Math.max(row.cur, row.prev, 1)) * 100) + '%' }"
                     ></div>
@@ -1585,7 +1640,7 @@ watch(
                   <span class="w-14 shrink-0 text-[11px] text-gray-400">{{ row.prevLabel }}</span>
                   <div class="h-2 flex-1 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
                     <div
-                      class="h-full rounded-full bg-gray-300 transition-all duration-500 dark:bg-gray-600"
+                      class="chart-bar h-full rounded-full bg-gray-300 transition-all duration-500 dark:bg-gray-600"
                       :style="{ width: row.prevCovered ? Math.max(2, (row.prev / Math.max(row.cur, row.prev, 1)) * 100) + '%' : '0%' }"
                     ></div>
                   </div>
@@ -1607,11 +1662,11 @@ watch(
         </button>
         <div v-show="isDashboard || openSections.forecast" class="px-4 pb-4 sm:px-5">
             <div class="mb-3 inline-flex max-w-full overflow-x-auto rounded-full bg-gray-100 p-0.5 dark:bg-gray-800">
-              <button class="shrink-0 rounded-full px-3 py-1 text-xs transition-colors" :class="forecastHeatTab === 'forecast' ? 'bg-white font-medium text-gray-800 shadow-sm dark:bg-gray-700 dark:text-white' : 'text-gray-500 dark:text-gray-400'" @click="forecastHeatTab = 'forecast'">流量耗尽预测</button>
-              <button class="shrink-0 rounded-full px-3 py-1 text-xs transition-colors" :class="forecastHeatTab === 'heatmap' ? 'bg-white font-medium text-gray-800 shadow-sm dark:bg-gray-700 dark:text-white' : 'text-gray-500 dark:text-gray-400'" @click="forecastHeatTab = 'heatmap'">流量日历</button>
-              <button class="shrink-0 rounded-full px-3 py-1 text-xs transition-colors" :class="forecastHeatTab === 'month' ? 'bg-white font-medium text-gray-800 shadow-sm dark:bg-gray-700 dark:text-white' : 'text-gray-500 dark:text-gray-400'" @click="forecastHeatTab = 'month'">本月预测</button>
+              <button class="press-feedback shrink-0 rounded-full px-3 py-1 text-xs transition-colors" :class="forecastHeatTab === 'forecast' ? 'bg-white font-medium text-gray-800 shadow-sm dark:bg-gray-700 dark:text-white' : 'text-gray-500 dark:text-gray-400'" @click="forecastHeatTab = 'forecast'">流量耗尽预测</button>
+              <button class="press-feedback shrink-0 rounded-full px-3 py-1 text-xs transition-colors" :class="forecastHeatTab === 'heatmap' ? 'bg-white font-medium text-gray-800 shadow-sm dark:bg-gray-700 dark:text-white' : 'text-gray-500 dark:text-gray-400'" @click="forecastHeatTab = 'heatmap'">流量日历</button>
+              <button class="press-feedback shrink-0 rounded-full px-3 py-1 text-xs transition-colors" :class="forecastHeatTab === 'month' ? 'bg-white font-medium text-gray-800 shadow-sm dark:bg-gray-700 dark:text-white' : 'text-gray-500 dark:text-gray-400'" @click="forecastHeatTab = 'month'">本月预测</button>
             </div>
-            <div v-show="forecastHeatTab === 'forecast'">
+            <div v-show="forecastHeatTab === 'forecast'" class="tab-panel">
           <div v-if="forecasts.length" class="space-y-1">
             <div
               v-for="row in forecasts"
@@ -1630,7 +1685,7 @@ watch(
               </div>
               <div v-if="row.estDays !== null" class="mt-1.5 h-1.5 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
                 <div
-                  class="h-full rounded-full transition-all duration-500"
+                  class="chart-bar h-full rounded-full transition-all duration-500"
                   :class="row.estDays <= 3 ? 'bg-red-500' : row.estDays <= 7 ? 'bg-amber-500' : row.estDays <= 30 ? 'bg-teal-500' : 'bg-emerald-500'"
                   :style="{ width: Math.min(100, Math.max(3, row.estDays / 1.8)) + '%' }"
                 ></div>
@@ -1645,7 +1700,7 @@ watch(
           </div>
           <p v-else class="text-sm leading-relaxed text-gray-400">预测数据记录中，攒够两天快照后这里会按各订阅日均用量估算耗尽日期。</p>
             </div>
-            <div v-show="forecastHeatTab === 'heatmap'">
+            <div v-show="forecastHeatTab === 'heatmap'" class="tab-panel">
           <div class="flex justify-center gap-1.5 overflow-x-auto pb-1">
             <div v-for="(week, wi) in heatmap.weeks" :key="wi" class="flex shrink-0 flex-col gap-1.5">
               <div
@@ -1655,10 +1710,10 @@ watch(
                 :class="[
                   cell.future ? 'bg-transparent' :
                   cell.level === -1 ? 'bg-gray-100 dark:bg-gray-800/60' :
-                  cell.level === 0 ? 'bg-gray-200 dark:bg-gray-700' :
-                  cell.level === 1 ? 'bg-emerald-200 dark:bg-emerald-500/30' :
-                  cell.level === 2 ? 'bg-emerald-300 dark:bg-emerald-500/50' :
-                  cell.level === 3 ? 'bg-emerald-400 dark:bg-emerald-500/70' : 'bg-emerald-600',
+                  cell.level === 0 ? 'heat-0' :
+                  cell.level === 1 ? 'heat-1' :
+                  cell.level === 2 ? 'heat-2' :
+                  cell.level === 3 ? 'heat-3' : 'heat-4',
                   cell.anomaly ? 'ring-2 ring-amber-500 ring-offset-1 dark:ring-offset-gray-900' : ''
                 ]"
                 :title="cell.bytes !== undefined ? `${cell.label}：${formatBytes(cell.bytes)}${cell.anomaly ? '（异常偏高）' : ''}` : `${cell.label}：无数据`"
@@ -1667,17 +1722,17 @@ watch(
           </div>
           <div class="mt-3 flex items-center gap-1.5 text-[11px] text-gray-400">
             <span>少</span>
-            <span class="h-3 w-3 rounded-[3px] bg-gray-200 dark:bg-gray-700"></span>
-            <span class="h-3 w-3 rounded-[3px] bg-emerald-200 dark:bg-emerald-500/30"></span>
-            <span class="h-3 w-3 rounded-[3px] bg-emerald-300 dark:bg-emerald-500/50"></span>
-            <span class="h-3 w-3 rounded-[3px] bg-emerald-400 dark:bg-emerald-500/70"></span>
-            <span class="h-3 w-3 rounded-[3px] bg-emerald-600"></span>
+            <span class="heat-0 h-3 w-3 rounded-[3px]"></span>
+            <span class="heat-1 h-3 w-3 rounded-[3px]"></span>
+            <span class="heat-2 h-3 w-3 rounded-[3px]"></span>
+            <span class="heat-3 h-3 w-3 rounded-[3px]"></span>
+            <span class="heat-4 h-3 w-3 rounded-[3px]"></span>
             <span>多</span>
-            <span class="ml-3 flex items-center gap-1.5"><span class="h-3 w-3 rounded-[3px] bg-emerald-300 ring-2 ring-amber-500"></span>异常偏高</span>
+            <span class="ml-3 flex items-center gap-1.5"><span class="heat-2 h-3 w-3 rounded-[3px] ring-2 ring-amber-500"></span>异常偏高</span>
             <span class="ml-auto">近 30 天</span>
           </div>
             </div>
-            <div v-show="forecastHeatTab === 'month'">
+            <div v-show="forecastHeatTab === 'month'" class="tab-panel">
               <template v-if="monthForecast.rows.length">
                 <div class="grid grid-cols-2 gap-3">
                   <div class="min-w-0 rounded-2xl bg-gray-50 px-3.5 py-3 dark:bg-white/5">
@@ -1703,7 +1758,7 @@ watch(
                       <span class="shrink-0 text-xs tabular-nums text-gray-400">{{ row.share }}%</span>
                     </div>
                     <div class="ml-4 mt-2 h-2 overflow-hidden rounded-full bg-gray-100 dark:bg-gray-800">
-                      <div class="h-full rounded-full transition-all duration-500" :style="{ width: monthBarWidth(row) + '%', backgroundColor: getSubColor(row.id) || '#14b8a6' }"></div>
+                      <div class="chart-bar h-full rounded-full transition-all duration-500" :style="{ width: monthBarWidth(row) + '%', backgroundColor: getSubColor(row.id) || '#14b8a6' }"></div>
                     </div>
                     <p class="ml-4 mt-1.5 flex flex-wrap gap-x-4 gap-y-0.5 text-[12px] tabular-nums text-gray-500 dark:text-gray-400">
                       <span>已用 <span class="font-semibold text-gray-800 dark:text-gray-100">{{ formatBytes(row.monthBytes) }}</span></span>

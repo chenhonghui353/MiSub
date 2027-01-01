@@ -1,14 +1,14 @@
 <template>
-  <div class="bg-white/90 dark:bg-gray-900/80 rounded-xl p-4">
-    <div class="animate-pulse flex flex-col gap-3">
-      <div class="flex items-center justify-between">
-        <div class="flex items-center gap-3">
-          <div class="h-6 w-6 rounded-full bg-gray-200 dark:bg-gray-700"></div>
-          <div class="h-4 w-24 rounded-md bg-gray-200 dark:bg-gray-700"></div>
-        </div>
-        <div class="h-4 w-16 rounded-md bg-gray-200 dark:bg-gray-700"></div>
+  <div class="rounded-3xl bg-white/90 px-4 py-4 shadow-sm ring-1 ring-black/5 dark:bg-gray-900/70 dark:ring-white/5" aria-hidden="true">
+    <div class="flex items-center justify-between gap-3">
+      <div class="flex min-w-0 items-center gap-2.5">
+        <div class="skeleton-block h-9 w-9 shrink-0 rounded-xl"></div>
+        <div class="skeleton-block h-4 w-24 rounded-full"></div>
       </div>
-      <div class="h-7 w-full rounded-md bg-gray-200 dark:bg-gray-700 mt-1"></div>
+      <div class="skeleton-block h-5 w-14 shrink-0 rounded-full"></div>
     </div>
+    <div class="skeleton-block mt-4 h-8 w-40 max-w-[70%] rounded-lg"></div>
+    <div class="skeleton-block mt-3 h-2 w-full rounded-full"></div>
+    <div class="skeleton-block mt-3 h-3.5 w-28 rounded-full"></div>
   </div>
 </template>

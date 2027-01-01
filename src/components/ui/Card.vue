@@ -2,7 +2,7 @@
 import { computed, ref } from 'vue';
 import { isLocalReportSubscription } from '../../lib/subscription-source.js';
 import { computeForecastInterval } from '../../lib/forecastInterval.js';
-import { SUB_COLOR_PALETTE, getSubColor, setSubColor, resetSubColor } from '../../lib/subColors.js';
+import { SUB_COLOR_PALETTE, getSubColor, setSubColor, resetSubColor, subAvatarInitial, subAvatarGradient } from '../../lib/subColors.js';
 
 const props = defineProps({
   misub: {
@@ -192,31 +192,36 @@ const regionRows = computed(() => {
   >
     <!-- 名称 + 使用率 -->
     <div class="flex items-start justify-between gap-3">
-      <div class="min-w-0">
-        <p class="flex items-center gap-1.5 text-[15px] font-semibold text-gray-800 dark:text-gray-100 sm:text-base" :title="misub.name || '未命名订阅'">
-          <span v-if="customColor" class="h-2.5 w-2.5 shrink-0 rounded-full" :style="{ background: customColor }"></span>
-          <span class="min-w-0 truncate">{{ misub.name || '未命名订阅' }}</span>
-        </p>
+      <div class="flex min-w-0 items-center gap-2.5">
+        <span
+          class="sub-avatar flex shrink-0 items-center justify-center rounded-xl font-semibold text-white shadow-sm"
+          :class="compact ? 'h-8 w-8 text-sm' : 'h-9 w-9 text-[15px]'"
+          :style="customColor ? `background:${customColor};background:${subAvatarGradient(customColor)}` : { background: subAvatarGradient(customColor) }"
+          aria-hidden="true"
+        >{{ subAvatarInitial(misub.name) }}</span>
+        <div class="min-w-0">
+        <p class="truncate text-[15px] font-semibold text-gray-800 dark:text-gray-100 sm:text-base" :title="misub.name || '未命名订阅'">{{ misub.name || '未命名订阅' }}</p>
         <p v-if="isLocalReport" class="mt-0.5 truncate text-[11px] font-medium text-teal-700 dark:text-teal-300">
           本地上报 · {{ localReportStatus }}
         </p>
+        </div>
       </div>
       <div class="flex shrink-0 items-center gap-1">
         <span v-if="trafficInfo" class="mr-1 rounded-full px-2 py-0.5 text-[13px] font-semibold tabular-nums" :class="trafficInfo.percentage >= 95 ? 'bg-red-50 text-red-600 dark:bg-red-500/10 dark:text-red-400' : trafficInfo.percentage >= 80 ? 'bg-amber-50 text-amber-600 dark:bg-amber-500/10 dark:text-amber-400' : 'bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-300'">
           {{ trafficInfo.percentage.toFixed(2) }}%
         </span>
-        <button v-if="!isLocalReport" @click="emit('preview')" class="rounded-full p-1.5 text-gray-300 transition-colors hover:text-teal-600 dark:text-gray-600 dark:hover:text-teal-400" title="预览节点">
+        <button v-if="!isLocalReport" @click="emit('preview')" class="press-feedback rounded-full p-1.5 text-gray-300 hover:text-teal-600 dark:text-gray-600 dark:hover:text-teal-400" title="预览节点">
           <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
             <path stroke-linecap="round" stroke-linejoin="round" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z" />
             <path stroke-linecap="round" stroke-linejoin="round" d="M2.458 12C3.732 7.943 7.523 5 12 5c4.478 0 8.268 2.943 9.542 7-1.274 4.057-5.064 7-9.542 7-4.477 0-8.268-2.943-9.542-7z" />
           </svg>
         </button>
-        <button @click="emit('edit')" class="rounded-full p-1.5 text-gray-300 transition-colors hover:text-gray-600 dark:text-gray-600 dark:hover:text-gray-200" title="编辑">
+        <button @click="emit('edit')" class="press-feedback rounded-full p-1.5 text-gray-300 hover:text-gray-600 dark:text-gray-600 dark:hover:text-gray-200" title="编辑">
           <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
             <path stroke-linecap="round" stroke-linejoin="round" d="M15.232 5.232l3.536 3.536m-2.036-5.036a2.5 2.5 0 113.536 3.536L6.5 21.036H3v-3.536L16.732 3.732z" />
           </svg>
         </button>
-        <button @click="emit('delete')" class="rounded-full p-1.5 text-gray-300 transition-colors hover:text-red-500 dark:text-gray-600" title="删除">
+        <button @click="emit('delete')" class="press-feedback rounded-full p-1.5 text-gray-300 hover:text-red-500 dark:text-gray-600" title="删除">
           <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" fill="none" viewBox="0 0 24 24" stroke="currentColor" stroke-width="2">
             <path stroke-linecap="round" stroke-linejoin="round" d="M19 7l-.867 12.142A2 2 0 0116.138 21H7.862a2 2 0 01-1.995-1.858L5 7m5 4v6m4-6v6m1-10V4a1 1 0 00-1-1h-4a1 1 0 00-1 1v3M4 7h16" />
           </svg>
@@ -232,7 +237,7 @@ const regionRows = computed(() => {
       </p>
       <div class="h-2 overflow-hidden rounded-full bg-emerald-100 dark:bg-emerald-500/15" :class="compact ? 'mt-2.5' : 'mt-4'">
         <div
-          class="h-full rounded-full transition-all duration-500"
+          class="chart-bar h-full rounded-full transition-all duration-500"
           :class="customColor ? '' : trafficInfo.percentage >= 95 ? 'bg-red-500' : trafficInfo.percentage >= 80 ? 'bg-amber-500' : 'bg-emerald-500'"
           :style="{ width: Math.max(trafficInfo.percentage, 1) + '%', backgroundColor: customColor || undefined }"
         ></div>
@@ -295,7 +300,7 @@ const regionRows = computed(() => {
           <div v-for="day in recentDaily" :key="day.date" class="flex items-center gap-2 text-xs">
             <span class="w-10 shrink-0 tabular-nums text-gray-400">{{ day.label }}</span>
             <div class="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-emerald-100 dark:bg-emerald-500/15">
-              <div class="h-full rounded-full bg-emerald-500" :style="{ width: Math.max(2, (day.bytes / maxDailyRecent) * 100) + '%' }"></div>
+              <div class="chart-bar h-full rounded-full bg-emerald-500" :style="{ width: Math.max(2, (day.bytes / maxDailyRecent) * 100) + '%' }"></div>
             </div>
             <span class="w-20 shrink-0 text-right tabular-nums text-gray-600 dark:text-gray-300">{{ formatBytes(day.bytes) }}</span>
           </div>
@@ -325,7 +330,7 @@ const regionRows = computed(() => {
           <div v-for="row in regionRows" :key="row.name" class="flex items-center gap-2 text-xs">
             <span class="w-14 shrink-0 truncate text-gray-500 dark:text-gray-400">{{ row.name }}</span>
             <div class="h-2 min-w-0 flex-1 overflow-hidden rounded-full bg-teal-100 dark:bg-teal-500/15">
-              <div class="h-full rounded-full bg-teal-500" :style="{ width: row.width + '%' }"></div>
+              <div class="chart-bar h-full rounded-full bg-teal-500" :style="{ width: row.width + '%' }"></div>
             </div>
             <span class="w-16 shrink-0 text-right tabular-nums text-gray-600 dark:text-gray-300">{{ row.count }} · {{ row.percent }}%</span>
           </div>
@@ -350,7 +355,7 @@ const regionRows = computed(() => {
         <span class="text-sm font-medium tabular-nums" :class="misub.isUpdating ? 'animate-pulse text-amber-500' : 'text-gray-600 dark:text-gray-300'">
           {{ misub.isUpdating ? '更新中…' : `${misub.nodeCount ?? 0} 节点` }}
         </span>
-        <button @click="emit('update')" :disabled="misub.isUpdating" class="rounded-full p-1.5 text-gray-300 transition-colors hover:text-teal-600 disabled:cursor-not-allowed disabled:opacity-50 dark:text-gray-600 dark:hover:text-teal-400" :title="isLocalReport ? '查看本地上报状态' : '更新节点数和流量'">
+        <button @click="emit('update')" :disabled="misub.isUpdating" class="press-feedback rounded-full p-1.5 text-gray-300 hover:text-teal-600 disabled:cursor-not-allowed disabled:opacity-50 dark:text-gray-600 dark:hover:text-teal-400" :title="isLocalReport ? '查看本地上报状态' : '更新节点数和流量'">
           <svg xmlns="http://www.w3.org/2000/svg" class="h-5 w-5" :class="{ 'animate-spin': misub.isUpdating }" viewBox="0 0 20 20" fill="currentColor"><path fill-rule="evenodd" d="M4 2a1 1 0 011 1v2.101a7.002 7.002 0 0111.601 2.566 1 1 0 11-1.885.666A5.002 5.002 0 005.999 7H9a1 1 0 010 2H4a1 1 0 01-1-1V3a1 1 0 011-1zm.008 9.057a1 1 0 011.276.61A5.002 5.002 0 0014.001 13H11a1 1 0 110-2h5a1 1 0 011 1v5a1 1 0 11-2 0v-2.101a7.002 7.002 0 01-11.601-2.566 1 1 0 01.61-1.276z" clip-rule="evenodd" /></svg>
         </button>
       </div>

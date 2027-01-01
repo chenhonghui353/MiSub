@@ -87,7 +87,7 @@ describe('sub colors', () => {
     expect(wrapper.text()).toContain('预测 1.000 GB');
     const forecastTitles = wrapper.findAll('title').filter((t) => t.text().includes('预测用量'));
     expect(forecastTitles).toHaveLength(7);
-    const dashed = wrapper.findAll('polyline').filter(
+    const dashed = wrapper.findAll('path').filter(
       (p) => p.attributes('stroke-dasharray') === '5 4',
     );
     expect(dashed.length).toBeGreaterThanOrEqual(1);
