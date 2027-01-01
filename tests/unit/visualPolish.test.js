@@ -172,6 +172,22 @@ describe('title icons / bar endpoint dot / peak profile tab', () => {
     wrapper.unmount();
   });
 
+  it('local report status line is full-width and not truncated', () => {
+    const localSub = {
+      ...sub, id: 'local1', name: '宁宁', sourceType: 'local',
+      lastLocalReportAt: Date.now() - 12 * 60000,
+    };
+    const wrapper = mount(Card, { props: { misub: localSub, history } });
+    const status = wrapper.find('.local-report-status');
+    expect(status.exists()).toBe(true);
+    expect(status.text()).toContain('本地上报 · 12 分钟前上报');
+    expect(status.classes()).not.toContain('truncate');
+    expect(status.classes()).toContain('whitespace-nowrap');
+    // 独占整行：父级是卡片根节点，不在卡头 flex 行里与徽标/按钮抢宽
+    expect(status.element.parentElement).toBe(wrapper.element);
+    wrapper.unmount();
+  });
+
   it('peak columns can shrink below mobile button min-width (axis alignment regression)', async () => {
     // 移动端全局 button{min-width:44px} 为无层 CSS，会盖掉 Tailwind @layer 的 .min-w-0，
     // 24 柱溢出与横轴错位；main.css 必须有无层 .peak-col{min-width:0} 压回

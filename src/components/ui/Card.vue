@@ -201,9 +201,6 @@ const regionRows = computed(() => {
         >{{ subAvatarInitial(misub.name) }}</span>
         <div class="min-w-0">
         <p class="truncate text-[15px] font-semibold text-gray-800 dark:text-gray-100 sm:text-base" :title="misub.name || '未命名订阅'">{{ misub.name || '未命名订阅' }}</p>
-        <p v-if="isLocalReport" class="mt-0.5 truncate text-[11px] font-medium text-teal-700 dark:text-teal-300">
-          本地上报 · {{ localReportStatus }}
-        </p>
         </div>
       </div>
       <div class="flex shrink-0 items-center gap-1">
@@ -228,6 +225,11 @@ const regionRows = computed(() => {
         </button>
       </div>
     </div>
+
+    <!-- 本地上报状态独占整行：放在卡头左侧会被右侧百分比徽标与图标按钮挤到只剩几十像素而截断 -->
+    <p v-if="isLocalReport" class="local-report-status mt-1.5 whitespace-nowrap text-[11px] font-medium tabular-nums text-teal-700 dark:text-teal-300">
+      本地上报 · {{ localReportStatus }}
+    </p>
 
     <!-- 流量大数字 -->
     <div v-if="trafficInfo" class="mt-2 grow">
